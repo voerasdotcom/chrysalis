@@ -548,3 +548,78 @@ impl Screen for Home {
         v
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{db::Db, theme::Theme};
+
+    pub fn ctx(n: usize) -> Ctx {
+        let mut db = Db::memory().unwrap();
+        let v: Vec<Found> = (0..n).map(|i| Found { source: Source::Local, source_key: format!("/g/{i}"), title: format!("Game {i}"), platform: "windows".into(), install_dir: None,
+            launch: LaunchSpec { target: LaunchTarget::Exe("/x".into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None } }).collect();
+        db.upsert_scan(&v, &[], &[]).unwrap();
+        db.add_folder("F", "mint", None, None).unwrap();
+        let mut c = Ctx::new(Config { setup_done: true, ..Default::default() }, Theme::builtin(true));
+        c.games = db.games().unwrap();
+        c.folders = db.folders().unwrap().into_iter().map(|f| (f, c.games.iter().take(3).map(|g| g.id).collect())).collect();
+        c
+    }
+
+    /// Random input through every screen this file and its menus can reach, with the library changing underneath.
+    #[test]
+    fn random_input_never_panics_or_empties_the_stack() {
+        for (seed, n) in [(1u64, 0usize), (2, 1), (3, 40), (4, 400)] {
+            let mut c = ctx(n);
+            let all = c.games.clone();
+            let mut stack: Vec<Box<dyn Screen>> = vec![Box::new(Home::default())];
+            let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut rnd = |m: u64| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x % m };
+            for i in 0..4000 {
+                c.dt = 0.008;
+                c.t += 0.008;
+                let dir = [Dir::Up, Dir::Down, Dir::Left, Dir::Right][rnd(4) as usize];
+                let a = match rnd(22) { 0..=8 => Action::Move(dir, rnd(2) == 0), 9 | 10 => Action::A, 11 | 12 => Action::B, 13 => Action::X, 14 => Action::Y, 15 => Action::Lb, 16 => Action::Rb,
+                    17 => Action::Lt, 18 => Action::Rt, 19 => Action::Start, 20 => Action::Char('1'), _ => Action::Click(rnd(1920) as f32, rnd(1080) as f32) };
+                if i % 97 == 0 { c.games = if rnd(3) == 0 { vec![] } else { all.clone() }; c.rev += 1 }
+                if i % 331 == 0 { let r = [1, 2, 4][rnd(3) as usize]; let s = [RowStyle::Standard, RowStyle::Carousel, RowStyle::CoverFlow][rnd(3) as usize]; c.config(|c| { c.densities[1].rows = r; c.row_style = s; c.page_mode = r != 2 }) }
+                for s in &mut stack { s.update(&mut c) }
+                match stack.last_mut().unwrap().handle(a, &mut c) {
+                    Nav::Stay => {}
+                    Nav::Push(s) => if stack.len() < 12 { stack.push(s) },
+                    Nav::Pop => if stack.len() > 1 { stack.pop(); },
+                    Nav::Replace(s) => { stack.pop(); stack.push(s) }
+                    Nav::Home => stack = vec![Box::new(Home::default())],
+                }
+                c.cmds.clear();
+                let mut dl = DrawList::default();
+                for s in &mut stack { s.draw(&mut dl, &c); s.hints(&c); }
+                let depth = dl.cmds.iter().fold(0, |d, c| match c { Cmd::PushClip(_) => d + 1, Cmd::PopClip => d - 1, _ => d });
+                assert_eq!(depth, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn dropping_an_edit_saves_a_manual_layout() {
+        let mut c = ctx(6);
+        let mut h = Home::default();
+        c.grid_req = Some(GridReq::Edit);
+        h.update(&mut c);
+        let first = h.cells[0].item.clone();
+        for a in [Action::A, Action::Move(Dir::Right, false), Action::A, Action::B] { h.handle(a, &mut c); }
+        assert_eq!(c.cfg.sort, Sort::Manual);
+        h.update(&mut c);
+        assert_eq!(h.cells.iter().find(|p| p.item == first).unwrap().col, 1);
+        assert!(c.cmds.iter().any(|c| matches!(c, AppCmd::SaveLayout(1, _))));
+    }
+
+    #[test]
+    fn games_in_a_folder_leave_home_but_smart_folders_do_not_take_them() {
+        let mut c = ctx(5);
+        let count = |c: &Ctx| { let mut h = Home::default(); h.rebuild(c); h.cells.iter().filter(|p| matches!(p.item, ItemRef::Game(_))).count() };
+        assert_eq!(count(&c), 2);
+        c.folders[0].0.rule = Some(SmartRule::Favorites);
+        assert_eq!(count(&c), 5);
+    }
+}
