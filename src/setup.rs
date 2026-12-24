@@ -94,7 +94,15 @@ mod os {
         fs::copy(&me, &new).context("The program could not be copied")?;
         fs::File::options().write(true).open(&new)?.sync_all()?;
         ensure!(fs::metadata(&new)?.len() == fs::metadata(&me)?.len(), "The program was not copied completely");
-        fs::rename(&new, &exe).context("The old version could not be replaced")?;
+        // Windows keeps the old exe busy a little longer than the lock, and virus scanners may hold it too.
+        let start = Instant::now();
+        while let Err(e) = fs::rename(&new, &exe) {
+            if start.elapsed() > Duration::from_secs(20) {
+                let _ = fs::remove_file(&new);
+                return Err(e).context("The old version could not be replaced. Close Chrysalis, then try again");
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
         fs::write(&icon, include_bytes!("../assets/chrysalis.ico"))?;
         let [start, desk] = shortcuts()?;
         shortcut(&start, &exe, &icon)?;
@@ -117,10 +125,10 @@ mod os {
         desktop::set_start_with_windows(false)?;
         let r = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(ENTRY)) };
         if r != ERROR_FILE_NOT_FOUND { r.ok()? }
-        // A running program can't delete itself, so a command does it a moment later. Only the two installed files go.
+        // A running program can't delete itself, so a command does it a moment later. Only installed files go.
         let dir = install_dir().context("Your user folder was not found")?;
         let d = dir.display();
-        Command::new("cmd.exe").raw_arg(format!("/d /c ping -n 3 127.0.0.1 >nul & del /q \"{d}\\chrysalis.exe\" \"{d}\\chrysalis.ico\" & rmdir \"{d}\"")).current_dir(std::env::temp_dir())
+        Command::new("cmd.exe").raw_arg(format!("/d /c ping -n 3 127.0.0.1 >nul & del /q \"{d}\\chrysalis.exe\" \"{d}\\chrysalis.ico\" \"{d}\\chrysalis.new\" & rmdir \"{d}\"")).current_dir(std::env::temp_dir())
             .creation_flags(CREATE_NO_WINDOW.0).spawn().context("The program folder could not be removed")?;
         Ok(())
     }
