@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-mod http;
+pub(crate) mod http;
 pub(crate) use http::agent;
 mod igdb;
 mod matching;

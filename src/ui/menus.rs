@@ -84,6 +84,7 @@ pub fn in_game(ctx: &Ctx, id: GameId) -> Menu {
     m.add(Icon::Play, "Resume game", |ctx| { ctx.send(AppCmd::ResumeGame); Nav::Pop });
     m.add(Icon::Gamepad, "Controller settings", move |ctx| Nav::Push(Box::new(controller(ctx, id))));
     m.add(Icon::Sun, "Quick Settings", |_| Nav::Push(Box::new(chrome::QuickSettings::default())));
+    if game.is_some_and(info::has_achievements) { m.add(Icon::Trophy, "Achievements", move |_| Nav::Push(Box::new(info::Info::achievements(id)))) }
     exits(&mut m, title, Nav::Push);
     m
 }

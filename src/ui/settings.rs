@@ -9,9 +9,10 @@ const HARDWARE: usize = 3;
 const ACCENTS: [(&str, &str, &str); 5] = [("Mint", "#72DA8A", "#00CFB9"), ("Blue", "#7CC0FF", "#3D7BF0"), ("Violet", "#B49CFB", "#6A5BE8"),
     ("Coral", "#FF9FA8", "#F4607A"), ("Orange", "#FFC06A", "#F98B45")];
 
-const SECRETS: [(&str, &str); 8] = [("steamgriddb", "SteamGridDB key"), ("screenscraper_user", "ScreenScraper user"),
+const SECRETS: [(&str, &str); 10] = [("steamgriddb", "SteamGridDB key"), ("screenscraper_user", "ScreenScraper user"),
     ("screenscraper_pass", "ScreenScraper password"), ("igdb_id", "IGDB client ID"), ("igdb_secret", "IGDB client secret"),
-    ("screenscraper_devid", "ScreenScraper developer ID"), ("screenscraper_devpassword", "ScreenScraper developer password"), ("screenscraper_softname", "ScreenScraper software name")];
+    ("screenscraper_devid", "ScreenScraper developer ID"), ("screenscraper_devpassword", "ScreenScraper developer password"), ("screenscraper_softname", "ScreenScraper software name"),
+    ("retroachievements_user", "RetroAchievements user"), ("retroachievements_key", "RetroAchievements web API key")];
 
 const LED_COLORS: [(&str, u32); 6] = [("White", 0xFFFFFF), ("Red", 0xFF3040), ("Orange", 0xFF8A20), ("Green", 0x30E080), ("Blue", 0x3080FF), ("Violet", 0x9060FF)];
 
@@ -232,7 +233,7 @@ impl Settings {
                 }
                 2 => for (name, label) in SECRETS {
                     let state = if ctx.secrets.contains(&name) { "Set" } else { "Not set" };
-                    add(Row::new(label, Value::Text(state.into())).detail("Saved keys are never shown again").icon(Icon::Lock), Key::Secret(name, label));
+                    add(Row::new(label, Value::Text(state.into())).detail(if name == "retroachievements_key" { "From your settings on retroachievements.org, not your password" } else { "Saved keys are never shown again" }).icon(Icon::Lock), Key::Secret(name, label));
                 },
                 HARDWARE => {
                     let (hw, caps) = (&ctx.hw, &ctx.hw.caps);

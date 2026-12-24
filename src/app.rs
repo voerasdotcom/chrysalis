@@ -6,7 +6,7 @@ use std::sync::{Arc, atomic::{AtomicBool, AtomicU16, Ordering::Relaxed}, mpsc::{
 use std::time::{Duration, Instant};
 use winit::{application::ApplicationHandler, event::*, event_loop::*, keyboard::{Key, NamedKey}, window::{Fullscreen, Window, WindowId}};
 
-pub const SECRETS: [&str; 8] = ["steamgriddb", "screenscraper_user", "screenscraper_pass", "igdb_id", "igdb_secret", "screenscraper_devid", "screenscraper_devpassword", "screenscraper_softname"];
+pub const SECRETS: [&str; 10] = ["retroachievements_user", "retroachievements_key", "steamgriddb", "screenscraper_user", "screenscraper_pass", "igdb_id", "igdb_secret", "screenscraper_devid", "screenscraper_devpassword", "screenscraper_softname"];
 
 #[derive(Clone)]
 pub struct Paths { pub dir: PathBuf }
@@ -36,6 +36,7 @@ pub enum Ev {
     ImportPlan(library::import::Plan),
     Downloads(library::downloads::Plan),
     MissingEmulators(Vec<library::emulators::Offer>),
+    Achievements(GameId, crate::achievements::State),
     Recomps(GameId, Vec<library::ports::Project>),
     /// A port was installed. With what is left to do, if anything.
     Ported(String, Option<String>),
@@ -188,6 +189,20 @@ impl App {
         if front != 0 { sys::desktop::take_focus(front) } else if let Some(w) = &self.window { w.set_minimized(true) }
     }
 
+    /// Keeps showing what is there until the answer arrives.
+    fn load_achievements(&mut self, id: GameId) {
+        use crate::achievements::{State, load};
+        let Some(g) = self.ctx.game(id).cloned() else { return };
+        let t = self.ctx.t;
+        self.ctx.achievements.entry(id).or_insert((t, State::Loading)).0 = t;
+        let (out, dir) = (self.out.clone(), self.paths.dir.clone());
+        std::thread::spawn(move || {
+            let key = |n: &str| sys::secret::get(&dir, n).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+            let Some((user, key)) = key("retroachievements_user").zip(key("retroachievements_key")) else { return out.send(Ev::Achievements(id, State::NoKey)) };
+            load(&g, &user, &key, &dir.join("cache").join("achievements"), &|s| out.send(Ev::Achievements(id, s)));
+        });
+    }
+
     /// On its own thread, since a port's setup can take very long.
     fn install_port(&mut self, p: library::ports::Project, id: GameId) {
         use library::downloads::{Picks, places};
@@ -266,7 +281,7 @@ impl App {
     }
 
     fn launch(&mut self, id: GameId) {
-        if self.ctx.playing == Some(id) { if let Some(w) = &self.window { w.set_minimized(true) } return }
+        if self.ctx.playing == Some(id) { return self.resume_game() }
         if let Some(p) = self.ctx.playing.and_then(|p| self.ctx.game(p)) { let t = format!("Close {} first", p.title); return self.toast(t, true) }
         let Some(g) = self.ctx.game(id).cloned() else { return };
         let l = &g.launch;
@@ -399,6 +414,7 @@ impl App {
                     self.heavy.run(move |_, out| { out.report("Can't install emulators", install_emulators(out, &offers, retroarch.as_deref())); });
                     self.rescan();
                 }
+                AppCmd::Achievements(id) => self.load_achievements(id),
                 AppCmd::FindRecomp(id) => if let Some(g) = self.ctx.game(id).cloned() {
                     self.toast(format!("Looking for a recomp of {}", g.title), false);
                     let (out, dir) = (self.out.clone(), self.paths.dir.clone());
@@ -423,7 +439,7 @@ impl App {
                     let (cfg, dir, cancel, z) = (self.ctx.cfg.clone(), self.paths.dir.clone(), self.cancel.clone(), self.zooms());
                     let games: Vec<Game> = if games.is_empty() { self.ctx.games.iter().filter(|g| !g.missing).cloned().collect() } else { games.iter().filter_map(|i| self.ctx.game(*i).cloned()).collect() };
                     cancel.store(false, Relaxed);
-                    if !SECRETS.iter().any(|s| self.ctx.secrets.contains(s)) { self.toast("Add an artwork API key in Settings, Integrations".into(), true); continue }
+                    if !self.ctx.secrets.iter().any(|s| !s.starts_with("retroachievements")) { self.toast("Add an artwork API key in Settings, Integrations".into(), true); continue }
                     self.heavy.run(move |db, out| { do_scrape(db, out, &cfg, &dir, games, force, &cancel, z); out.send(Ev::Busy(None)) });
                 }
                 AppCmd::SetSecret { name, value } => { let dir = self.paths.dir.clone(); self.os.run(move |_, out| {
@@ -711,15 +727,17 @@ impl ApplicationHandler<Ev> for App {
             Ev::EmulatorPaths(m) => { self.ctx.config(|c| c.emulators.extend(m)); self.dispatch() }
             Ev::ImportPlan(p) => self.ctx.import_plan = Some(p),
             Ev::Emulators(m) => { for (k, v) in &m { self.applied.emulators.entry(k.clone()).or_insert_with(|| v.clone()); } self.ctx.config(|c| for (k, v) in m { c.emulators.entry(k).or_insert(v); }); self.dispatch() }
-            Ev::Secrets(s) => self.ctx.secrets = s,
+            Ev::Secrets(s) => { self.ctx.secrets = s; self.ctx.achievements.clear() }
+            Ev::Achievements(id, s) => { self.ctx.achievements.insert(id, (self.ctx.t, s)); }
             Ev::Optimize(f) => self.ctx.optimize = Some(f),
             Ev::Riced(r) => self.ctx.riced = r,
             Ev::Busy(b) => self.ctx.busy = b,
             Ev::Toast(t, e) => self.toast(t, e),
             Ev::Session(_, sys::launch::Event::Started) => { self.toasts.clear(); if !self.focused { self.set_awake(false) } }
             Ev::Session(_, sys::launch::Event::Tick { .. }) => {}
-            Ev::Session(_, e) => {
+            Ev::Session(id, e) => {
                 self.ctx.playing = None;
+                if self.ctx.achievements.contains_key(&id) { self.load_achievements(id) }
                 self.close_game_menu();
                 self.set_awake(true);
                 if let Some(h) = self.window.as_deref().and_then(hwnd) { self.os.run(move |_, out| { out.report("Can't return to Chrysalis", sys::desktop::restore_focus(h)); }) }

@@ -113,6 +113,19 @@ fn main() {
     }
     let id = base.games[4].id;
     st.shot("info", &mut c, &mut [Box::new(info::Info::new(id, None))], &[]);
+    {
+        use chrysalis::achievements::{Achievement, Copy, Set, State};
+        let rom = base.games.iter().find(|g| info::has_achievements(g)).unwrap().id;
+        let badge = base.games.iter().find_map(|g| g.art.grid.clone());
+        let list = (0..14).map(|i| Achievement { title: ["First Steps", "Untouchable", "The Long Way Round Without A Single Jump"][i % 3].into(), about: "Finish the first world without losing a life or using a continue on the way there".into(),
+            points: [5, 10, 25][i % 3], earned: (i < 5).then(|| chrono::NaiveDate::from_ymd_opt(2026, 12, 20 - i as u32).unwrap()), hardcore: i % 2 == 0, rarity: 0.6 - i as f32 * 0.04, badge: badge.clone().filter(|_| i != 3) }).collect();
+        let mut c = fresh(&|_| {});
+        c.achievements.insert(rom, (0., State::NoKey));
+        st.shot("trophies_key", &mut c, &mut [Box::new(info::Info::achievements(rom))], &[]);
+        c.achievements.insert(rom, (0., State::Ready(Set { title: "x".into(), list, copy: Copy::Unknown })));
+        st.shot("trophies", &mut c, &mut [Box::new(info::Info::achievements(rom))], &[]);
+        st.shot("trophies_list", &mut c, &mut [Box::new(info::Info::achievements(rom))], &[vec![Action::Move(Dir::Right, false)], mv(Dir::Down, 6)].concat());
+    }
     st.shot("info_log_light", &mut l, &mut [Box::new(info::Info::new(id, None))], &[Action::Rb]);
     let m = Box::new(menus::start(&c));
     st.shot("menu", &mut c, &mut [home(), m], &[]);

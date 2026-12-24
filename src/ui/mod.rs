@@ -55,6 +55,8 @@ pub enum AppCmd {
     /// Look for emulators the library needs; the answer opens a menu.
     MissingEmulators, InstallEmulators(Vec<crate::library::emulators::Offer>),
     /// Look for native ports of a game by title; opens the project, or a menu when there are several.
+    /// The answer arrives in `Ctx::achievements`.
+    Achievements(GameId),
     FindRecomp(GameId), InstallRecomp(Box<Project>, GameId),
     GameMenu, ResumeGame, CloseGame { force: bool },
     OptimizeScan, Optimize(sys::optimize::Choice),
@@ -106,6 +108,8 @@ pub struct Ctx {
     pub riced: bool,
     /// Names of API keys that are set.
     pub secrets: Vec<&'static str>,
+    /// Per game, with the time they were asked for.
+    pub achievements: std::collections::HashMap<GameId, (f64, crate::achievements::State)>,
     /// Background work in progress: label, and 0..1 when known.
     pub busy: Option<(String, Option<f32>)>,
     /// Last picker result, tagged with the id passed to PickFolder / PickFile. Take it when consumed.
@@ -135,7 +139,7 @@ pub enum GridReq { Add(ItemRef), Edit, Select, Focus(GameId) }
 impl Ctx {
     pub fn new(cfg: Config, theme: Theme) -> Self {
         Self { cfg, theme, themes: vec!["default".into()], games: vec![], folders: vec![], sessions: vec![], layouts: vec![], roots: vec![], platforms: vec![], shots: vec![],
-            status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], busy: None, picked: None, import_plan: None, downloads: None, updater: false, update: None, optimize: None, t: 0., dt: 0., cmds: vec![],
+            status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], achievements: Default::default(), busy: None, picked: None, import_plan: None, downloads: None, updater: false, update: None, optimize: None, t: 0., dt: 0., cmds: vec![],
             rev: 1, grid_req: None, playing: None }
     }
     pub fn send(&mut self, c: AppCmd) { self.cmds.push(c) }

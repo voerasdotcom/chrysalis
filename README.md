@@ -55,6 +55,15 @@ Games appear without any key. Artwork needs at least one, in **Settings > Integr
 Keys are encrypted for your Windows account and are never written to the settings file or the log.
 HowLongToBeat does not allow automated access, so time to beat comes from IGDB.
 
+## RetroAchievements
+
+Game info has an **Achievements** tab for ROMs of systems that [RetroAchievements](https://retroachievements.org) supports. It shows what you
+unlocked, when, and what is left. The in-game menu opens it too. Add your user name and web API key in **Settings > Integrations**. The key is in your
+settings on the site. Chrysalis never needs your password.
+
+Your emulator does the unlocking, so sign in to RetroAchievements there as well. Cartridge games are recognised by their file, the way the site does it.
+Disc games are matched by name, so Chrysalis can't tell whether your copy is a supported version.
+
 ## Importing ROMs
 
 **Menu > Import ROMs** takes one file or a whole folder. Chrysalis reads each file to find its system, shows the list, and moves the
@@ -133,7 +142,7 @@ These need a real device:
 - The in-game menu button, exiting games, and media controls.
 - Sort Downloads on a real Downloads folder, and updating from one release to the next.
 - 120 FPS on the handheld GPU, and start-up under 100 ms. The log records the first-frame time of every start.
-- Live answers from SteamGridDB, IGDB and ScreenScraper.
+- Live answers from SteamGridDB, IGDB, ScreenScraper and RetroAchievements.
 
 If something fails, `%LOCALAPPDATA%\Chrysalis\chrysalis.log` says what happened.
 

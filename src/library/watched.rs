@@ -47,7 +47,7 @@ fn walk(dir: &Path, depth: u32, limit: usize) -> Result<(Vec<Entry>, bool)> {
     Ok((out, false))
 }
 
-pub(super) fn extension(p: &Path) -> String { p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default() }
+pub(crate) fn extension(p: &Path) -> String { p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default() }
 
 static TAGS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\[[^\]]*\]|\{[^}]*\}").ok());
 static REGIONS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\([^)]*\)").ok());
