@@ -12,6 +12,7 @@ pub mod import;
 pub mod info;
 pub mod keyboard;
 pub mod menus;
+pub mod optimize;
 pub mod pods;
 pub mod settings;
 pub mod widgets;
@@ -48,6 +49,8 @@ pub enum AppCmd {
     Hardware(sys::hardware::Change),
     OpenArmouryCrate,
     RiceApply(sys::rice::Options), RiceRestore,
+    /// Look for apps and taskbar buttons to clean up; the answer arrives as `Ctx::optimize`.
+    OptimizeScan, Optimize(sys::optimize::Choice),
     Rescan,
     Scrape { games: Vec<GameId>, force: bool },
     SetSecret { name: &'static str, value: String },
@@ -97,6 +100,7 @@ pub struct Ctx {
     pub busy: Option<(String, Option<f32>)>,
     /// Last picker result, tagged with the id passed to PickFolder / PickFile. Take it when consumed.
     pub picked: Option<(&'static str, PathBuf)>,
+    pub optimize: Option<sys::optimize::Found>,
     pub import_plan: Option<crate::library::import::Plan>,
     /// Seconds since start, and since the last frame (clamped to 50 ms).
     pub t: f64,
@@ -116,7 +120,7 @@ pub enum GridReq { Add(ItemRef), Edit, Select, Focus(GameId) }
 impl Ctx {
     pub fn new(cfg: Config, theme: Theme) -> Self {
         Self { cfg, theme, themes: vec!["default".into()], games: vec![], folders: vec![], sessions: vec![], layouts: vec![], roots: vec![], platforms: vec![], shots: vec![],
-            status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], busy: None, picked: None, import_plan: None, t: 0., dt: 0., cmds: vec![],
+            status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], busy: None, picked: None, import_plan: None, optimize: None, t: 0., dt: 0., cmds: vec![],
             rev: 1, grid_req: None, playing: None }
     }
     pub fn send(&mut self, c: AppCmd) { self.cmds.push(c) }

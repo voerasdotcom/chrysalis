@@ -180,12 +180,12 @@ impl Screen for Confirm {
     }
     fn draw(&mut self, dl: &mut DrawList, ctx: &Ctx) -> bool {
         dl.rect(SCREEN, 0., Color::BLACK.alpha(0.55));
-        let n = self.lines.len().min(12) as f32;
+        let n = self.lines.len().min(18) as f32;
         let h = 230. + n * 40.;
         let r = Rect::new((W - 1000.) / 2., (H - h) / 2., 1000., h);
         panel(dl, ctx, r, RADIUS);
         dl.text(Rect::new(r.x + 40., r.y + 26., r.w - 80., 60.), self.title.as_str(), 34., Weight::Bold, ctx.theme.text, Align::Left);
-        for (i, l) in self.lines.iter().take(12).enumerate() {
+        for (i, l) in self.lines.iter().take(18).enumerate() {
             dl.text(Rect::new(r.x + 40., r.y + 96. + i as f32 * 40., r.w - 80., 40.), l.as_str(), SMALL, Weight::Medium, ctx.theme.text2, Align::Left);
         }
         for (i, label) in ["Cancel", self.yes.as_str()].into_iter().enumerate() {

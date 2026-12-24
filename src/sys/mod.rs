@@ -4,6 +4,7 @@
 pub mod desktop;
 pub mod hardware;
 pub mod launch;
+pub mod optimize;
 pub mod pad;
 pub mod rice;
 pub mod secret;

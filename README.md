@@ -41,6 +41,19 @@ Games appear without any key. Artwork needs at least one, in **Settings > Integr
 Keys are encrypted for your Windows account and are never written to the settings file or the log.
 HowLongToBeat does not allow automated access, so time to beat comes from IGDB.
 
+## Importing ROMs
+
+**Menu > Import ROMs** takes one file or a whole folder. Chrysalis reads each file to find its system, shows the list, and moves the
+games into `<ROM folder>/<system>` once you press Import. Turn on **Keep the originals** to copy instead. It never replaces a file.
+Files it can't identify, such as `.7z` archives and arcade zips, wait for you to choose a system. A system's first game also gets a folder on Home.
+
+## Optimize Handheld
+
+**Menu > Optimize Handheld** lists preinstalled apps and taskbar buttons with a suggestion for each. You choose what stays, read the
+summary, and confirm. It can only remove apps on its own list, never the Store, Xbox, Game Bar, Armoury Crate, drivers or security.
+**Restore the taskbar** undoes the taskbar changes. Removed apps lose their local data and have to be installed again from the Microsoft Store.
+Windows does not let programs add taskbar buttons, so pin Chrysalis yourself: right-click it on the taskbar while it runs.
+
 ## Desktop changes ("ricing")
 
 Nothing changes unless you ask. In **Settings > Desktop**, turn on the parts you want, choose **Rice Windows for Handheld**, read the
@@ -48,8 +61,10 @@ list, and confirm. Your current values are saved first, and **Restore Stock Wind
 
 ## Handheld hardware
 
-Power, fan and lighting controls work only on models the app recognises. The ROG Ally (RC71) and Ally X (RC72) have full support.
-Legion Go and MSI Claw get CPU boost and display controls. Other models, including the Xbox Ally, get no hardware writes at all.
+Power, fan and lighting controls work only on models the app recognises. The ROG Ally (RC71), Ally X (RC72), Xbox Ally (RC73YA)
+and Xbox Ally X (RC73XA) have full support. No official limits are published for the Xbox Ally's firmware, so its power stays within
+AMD's 6 to 20 W rating for the chip.
+Legion Go and MSI Claw get CPU boost and display controls. Other models get no hardware writes at all.
 
 Turn off Handheld Companion or similar tools first: two programs that set power limits work against each other.
 Changing the VRAM size needs a restart and asks first.
@@ -61,6 +76,7 @@ These need a real device:
 - Game launching and focus return for Steam, Epic, GOG, Xbox and emulators, and playtime across sleep.
 - Every hardware control, and Armoury Crate detection.
 - Desktop changes and their restore.
+- Optimize Handheld: reading and unpinning taskbar buttons, and removing apps.
 - 120 FPS on the handheld GPU, and start-up under 100 ms. The log records the first-frame time of every start.
 - Live answers from SteamGridDB, IGDB and ScreenScraper.
 

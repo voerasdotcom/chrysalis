@@ -51,6 +51,7 @@ pub fn start(ctx: &Ctx) -> Menu {
         }
         Nav::Replace(Box::new(m))
     });
+    m.add(Icon::Bolt, "Optimize Handheld", |_| Nav::Replace(Box::new(optimize::Optimize::default())));
     m.add(Icon::Settings, "Settings", |_| Nav::Replace(Box::new(settings::Settings::default())));
     m.add(Icon::Power, "Close Chrysalis", |ctx| { ctx.send(AppCmd::ExitToDesktop { close: true }); Nav::Pop });
     m

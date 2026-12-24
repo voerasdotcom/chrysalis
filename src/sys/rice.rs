@@ -10,7 +10,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Options {
     pub autohide_taskbar: bool,
     pub minimal_taskbar: bool,
@@ -26,6 +26,7 @@ const ADVANCED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Adva
 const SEARCH: &str = r"Software\Microsoft\Windows\CurrentVersion\Search";
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const ACCENT: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent";
+const TASKBAND: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband";
 const DWM: &str = r"Software\Microsoft\Windows\DWM";
 const DESKTOP: &str = r"Control Panel\Desktop";
 const METRICS: &str = r"Control Panel\Desktop\WindowMetrics";
@@ -41,7 +42,7 @@ const LARGE_POINTERS: [(&str, &str); 13] = [
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Target { Registry { key: String, name: String }, Wallpaper, Taskbar }
+enum Target { Registry { key: String, name: String }, Wallpaper, Taskbar, File { path: PathBuf } }
 
 /// Registry type number and raw bytes, so a restore is exact even for types this program never writes.
 /// The wallpaper path is stored as text and the taskbar's ABS_ flags as a number.
@@ -157,6 +158,30 @@ pub fn apply(dir: &Path, o: &Options) -> Result<()> {
 
 pub fn restore(dir: &Path) -> Result<()> { with_desktop(dir, |store| restore_from(store, &snapshot_path(dir))) }
 
+/// Saves the taskbar's buttons before something else changes them, so `restore` brings them back.
+/// Explorer keeps them in these values plus one shortcut file for each desktop program.
+pub fn remember_pins(dir: &Path) -> Result<()> {
+    let mut targets: Vec<Target> = ["Favorites", "FavoritesResolve", "FavoritesChanges", "FavoritesVersion"].map(|n| Target::Registry { key: TASKBAND.into(), name: n.into() }).into();
+    let folder = std::env::var_os("APPDATA").map(|a| Path::new(&a).join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"));
+    if let Some(files) = folder.and_then(|f| std::fs::read_dir(f).ok()) {
+        targets.extend(files.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))).map(|path| Target::File { path }));
+    }
+    std::fs::create_dir_all(dir)?;
+    with_desktop(dir, |store| remember(store, &snapshot_path(dir), &targets).map(drop))
+}
+
+/// Adds current values to the snapshot on disk, never replacing older ones. Returns it as it was before and as it is now.
+fn remember(store: &dyn Store, path: &Path, targets: &[Target]) -> Result<(Option<Snapshot>, Snapshot)> {
+    let old = load(path)?;
+    let mut snap = old.clone().unwrap_or_default();
+    let known = snap.entries.len();
+    for t in targets {
+        if !snap.entries.iter().any(|e| e.target == *t) { snap.entries.push(Entry { target: t.clone(), before: store.keep(t)? }); }
+    }
+    if snap.entries.len() > known { save(path, &snap).context("Could not save the current Windows settings. Nothing was changed")?; }
+    Ok((old, snap))
+}
+
 fn load(path: &Path) -> Result<Option<Snapshot>> {
     match std::fs::read(path) {
         Ok(b) => Ok(Some(serde_json::from_slice(&b).with_context(|| format!("The saved Windows settings in {} are damaged. Nothing was changed", path.display()))?)),
@@ -183,6 +208,7 @@ fn put(store: &mut dyn Store, t: &Target, v: Option<&Value>) -> Result<()> {
             Target::Registry { key, name } => format!(r"HKCU\{key}\{name}"),
             Target::Wallpaper => "Desktop background".into(),
             Target::Taskbar => "Taskbar".into(),
+            Target::File { path } => path.display().to_string(),
         })
 }
 
@@ -196,15 +222,8 @@ fn replay<'a>(store: &mut dyn Store, entries: impl Iterator<Item = &'a Entry>) -
 
 fn apply_to(store: &mut dyn Store, path: &Path, plan: &[(Target, Value)]) -> Result<()> {
     if plan.is_empty() { return Ok(()); }
-    let old = load(path)?;
+    let (old, snap) = remember(store, path, &plan.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>())?;
     let known = old.as_ref().map_or(0, |s| s.entries.len());
-    let mut snap = old.clone().unwrap_or_default();
-    for (t, _) in plan {
-        if !snap.entries.iter().any(|e| e.target == *t) {
-            snap.entries.push(Entry { target: t.clone(), before: store.keep(t)? });
-        }
-    }
-    if snap.entries.len() > known { save(path, &snap).context("Could not save the current Windows settings. Nothing was changed")?; }
 
     let mut done: Vec<Entry> = vec![];
     let mut run = || -> Result<()> {
@@ -272,7 +291,7 @@ mod win {
             for area in [w!("ImmersiveColorSet"), w!("TraySettings")] {
                 unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(area.0 as isize), SMTO_ABORTIFHUNG, 1000, None) };
             }
-            if self.restart { restart_explorer()?; } // Explorer reads HideIcons only when it starts
+            if self.restart { restart_explorer()?; } // Explorer reads HideIcons and its pins only when it starts
             Ok(())
         }
     }
@@ -287,6 +306,11 @@ mod win {
                     Ok(Some(Value::text(&String::from_utf16_lossy(buf.split(|c| *c == 0).next().unwrap_or_default()))))
                 }
                 Target::Taskbar => Ok(Some(Value::number(taskbar_state()))),
+                Target::File { path } => match std::fs::read(path) {
+                    Ok(data) => Ok(Some(Value { kind: 3, data })),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                    Err(e) => Err(e.into()),
+                },
             }
         }
 
@@ -295,7 +319,7 @@ mod win {
             match (t, v) {
                 (Target::Registry { key, name }, v) => {
                     self.pointers |= key == CURSORS;
-                    self.restart |= name == "HideIcons";
+                    self.restart |= name == "HideIcons" || key == TASKBAND;
                     let (key, name) = (HSTRING::from(key), HSTRING::from(name));
                     let r = match v {
                         Some(v) => unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, &name, v.kind, Some(v.data.as_ptr().cast()), v.data.len() as u32) },
@@ -313,6 +337,8 @@ mod win {
                     let state = v.data.first_chunk().map_or(0, |b| u32::from_le_bytes(*b));
                     set_taskbar_state(state)
                 }
+                (Target::File { path }, Some(v)) => { self.restart = true; Ok(std::fs::write(path, &v.data)?) }
+                (Target::File { path }, None) => { self.restart = true; Ok(std::fs::remove_file(path)?) }
                 (Target::Wallpaper | Target::Taskbar, None) => bail!("The saved settings are incomplete"),
             }
         }
@@ -470,6 +496,23 @@ mod tests {
         assert_eq!(m.writes, writes, "nothing left to change");
         restore_from(&mut m, &path).unwrap();
         assert_eq!(m.map, stock().map);
+    }
+
+    #[test]
+    fn remembered_pins_come_back_with_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, mut m) = (snapshot_path(dir.path()), stock());
+        let (pins, link) = (reg(TASKBAND, "Favorites"), Target::File { path: r"C:\pins\Firefox.lnk".into() });
+        m.map.insert(pins.clone(), Value { kind: 3, data: vec![1; 900] });
+        m.map.insert(link.clone(), Value { kind: 3, data: vec![2; 90] });
+        let before = m.map.clone();
+        remember(&m, &path, &[pins.clone(), link.clone()]).unwrap();
+        m.map.insert(pins.clone(), Value { kind: 3, data: vec![0xFF] });
+        m.map.remove(&link);
+        remember(&m, &path, &[pins, link]).unwrap(); // a second run must not save the cleaned taskbar
+        apply_to(&mut m, &path, &plan(&all())).unwrap();
+        restore_from(&mut m, &path).unwrap();
+        assert_eq!(m.map, before);
     }
 
     #[test]

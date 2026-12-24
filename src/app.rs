@@ -36,6 +36,7 @@ pub enum Ev {
     ImportPlan(library::import::Plan),
     Secrets(Vec<&'static str>),
     Riced(bool),
+    Optimize(sys::optimize::Found),
     Busy(Option<(String, Option<f32>)>),
     Toast(String, bool),
     Session(GameId, sys::launch::Event),
@@ -51,6 +52,17 @@ impl Out {
         if let Err(e) = &r { log::error!("{what}: {e:#}"); self.send(Ev::Toast(format!("{what}: {e}"), true)) }
         r.is_ok()
     }
+    fn toast_errors(&self, errors: Vec<String>) {
+        let more = errors.len().saturating_sub(3);
+        for e in errors.into_iter().take(3) { log::error!("{e}"); self.send(Ev::Toast(e, true)) }
+        if more > 0 { self.send(Ev::Toast(format!("{more} more problems. Details are in chrysalis.log"), true)) }
+    }
+}
+
+fn look_for_bloat(out: &Out, dir: &Path) {
+    let r = sys::optimize::scan(dir);
+    out.send(Ev::Optimize(r.as_ref().cloned().unwrap_or_default()));
+    out.report("Can't look at your apps", r.map(drop));
 }
 
 type Job = Box<dyn FnOnce(&mut Db, &Out) + Send>;
@@ -280,6 +292,14 @@ impl App {
                     if out.report("Some settings were not restored", sys::rice::restore(&dir)) { out.send(Ev::Toast("Stock Windows settings restored".into(), false)) }
                     out.send(Ev::Riced(sys::rice::is_applied(&dir)));
                 }) }
+                AppCmd::OptimizeScan => { let dir = self.paths.dir.clone(); self.os.run(move |_, out| look_for_bloat(out, &dir)) }
+                AppCmd::Optimize(c) => { let dir = self.paths.dir.clone(); self.os.run(move |_, out| {
+                    let errors = sys::optimize::apply(&dir, &c, &|t, f| out.send(Ev::Busy(Some((t.into(), Some(f))))));
+                    out.send(Ev::Busy(None));
+                    if errors.is_empty() { out.send(Ev::Toast("Handheld optimized".into(), false)) } else { out.toast_errors(errors) }
+                    out.send(Ev::Riced(sys::rice::is_applied(&dir)));
+                    look_for_bloat(out, &dir);
+                }) }
                 AppCmd::Rescan => self.rescan(),
                 AppCmd::Scrape { games, force } => {
                     let (cfg, dir, cancel, z) = (self.ctx.cfg.clone(), self.paths.dir.clone(), self.cancel.clone(), self.zooms());
@@ -421,9 +441,7 @@ fn import_roms(db: &mut Db, out: &Out, items: &[library::import::Item], root: &P
         if !folders.iter().any(|f| f.rule.as_ref() == Some(&rule)) { db.add_folder(&p.name, &p.color, None, Some(&rule))?; }
     }
     if done > 0 { out.send(Ev::Toast(format!("Imported {done} {}", if done == 1 { "game" } else { "games" }), false)) }
-    let more = errors.len().saturating_sub(3);
-    for e in errors.into_iter().take(3) { out.send(Ev::Toast(e, true)) }
-    if more > 0 { out.send(Ev::Toast(format!("{more} more were not imported. Details are in chrysalis.log"), true)) }
+    out.toast_errors(errors);
     Ok(())
 }
 
@@ -480,6 +498,7 @@ impl ApplicationHandler<Ev> for App {
             Ev::ImportPlan(p) => self.ctx.import_plan = Some(p),
             Ev::Emulators(m) => { for (k, v) in &m { self.applied.emulators.entry(k.clone()).or_insert_with(|| v.clone()); } self.ctx.config(|c| for (k, v) in m { c.emulators.entry(k).or_insert(v); }); self.dispatch() }
             Ev::Secrets(s) => self.ctx.secrets = s,
+            Ev::Optimize(f) => self.ctx.optimize = Some(f),
             Ev::Riced(r) => self.ctx.riced = r,
             Ev::Busy(b) => self.ctx.busy = b,
             Ev::Toast(t, e) => self.toast(t, e),

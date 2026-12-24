@@ -1,7 +1,7 @@
 //! Shell-level actions: exit to desktop, focus restoration, startup entry.
 use anyhow::{Result, ensure};
 
-const SCHEMES: [&str; 8] = ["http", "https", "steam", "com.epicgames.launcher", "goggalaxy", "xbox", "ms-settings", "ms-gamebar"];
+const SCHEMES: [&str; 9] = ["http", "https", "steam", "com.epicgames.launcher", "goggalaxy", "xbox", "ms-settings", "ms-gamebar", "ms-windows-store"];
 
 fn allowed(uri: &str) -> bool {
     uri.split_once(':').is_some_and(|(s, _)| SCHEMES.iter().any(|a| a.eq_ignore_ascii_case(s))) && !uri.chars().any(char::is_control)

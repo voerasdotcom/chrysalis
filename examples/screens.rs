@@ -133,5 +133,21 @@ fn main() {
     im.import_plan = Some(chrysalis::library::import::Plan { known: 2, items: vec![rom("Quest", Some("snes"), "Quest (USA).sfc", false, None), rom("Epic", Some("ps2"), "Epic.zip", true, None),
         rom("Racer", Some("psp"), "Racer.iso", false, None), rom("Mystery", None, "mystery.bin", false, None), rom("Broken", None, "Broken.cue", false, Some("Broken (Track 1).bin is missing"))] });
     st.shot("import", &mut im, &mut [Box::new(screen)], &mv(Dir::Down, 4));
+    let pick = |v: &[(&str, bool)]| v.iter().map(|(l, keep)| chrysalis::sys::optimize::Item { id: (*l).into(), label: (*l).into(), keep: *keep }).collect::<Vec<_>>();
+    for (name, steps) in [("optimize", mv(Dir::Down, 5)), ("optimize_review", vec![])] {
+        let mut o = fresh(&|_| {});
+        let mut screen = optimize::Optimize::default();
+        screen.update(&mut o);
+        o.optimize = Some(chrysalis::sys::optimize::Found {
+            pins: pick(&[("Firefox", true), ("File Explorer", true), ("Microsoft Edge", false), ("Microsoft Store", false), ("Outlook", false)]),
+            apps: pick(&["Clipchamp", "Microsoft News", "Weather", "Copilot", "Get Help", "Tips", "Microsoft 365 Copilot", "Solitaire", "Outlook", "Power Automate", "Microsoft To Do", "Dev Home", "Feedback Hub",
+                "Maps", "Phone Link", "Microsoft Family", "Quick Assist", "Teams", "Widgets", "LinkedIn"].map(|l| (l, false))),
+            removed: vec![],
+        });
+        if name == "optimize" { st.shot(name, &mut o, &mut [Box::new(screen)], &steps); continue }
+        screen.update(&mut o);
+        if let Nav::Push(dialog) = screen.handle(Action::A, &mut o) { st.shot(name, &mut o, &mut [Box::new(screen), dialog], &mv(Dir::Right, 1)) }
+    }
+    st.shot("start_menu", &mut fresh(&|_| {}), &mut [Box::new(menus::start(&fresh(&|_| {})))], &mv(Dir::Down, 7));
     for i in 0..8 { st.shot(&format!("wizard_{i}"), &mut c, &mut [Box::new(wizard::Wizard::default())], &(0..i).flat_map(|_| [vec![Action::Move(Dir::Down, true); 12], vec![Action::A]].concat()).collect::<Vec<_>>()) }
 }

@@ -592,7 +592,7 @@ mod tests {
     use super::*;
     use crate::ui::{chrome::QuickSettings, pods::{LogPod, PicnicPod}, wizard::Wizard};
 
-    fn rice_sent(c: &Ctx) -> usize { c.cmds.iter().filter(|c| matches!(c, AppCmd::RiceApply(_))).count() }
+    fn rice_sent(c: &Ctx) -> usize { c.cmds.iter().filter(|c| matches!(c, AppCmd::RiceApply(_) | AppCmd::Optimize(_))).count() }
 
     /// Every text rect, cut to its clip, is on screen and readable.
     fn check(dl: &DrawList) {
@@ -691,8 +691,9 @@ mod tests {
         let actions = [Action::Move(Dir::Up, false), Action::Move(Dir::Down, false), Action::Move(Dir::Down, true), Action::Move(Dir::Left, false),
             Action::Move(Dir::Right, true), Action::A, Action::A, Action::A, Action::B, Action::X, Action::Y, Action::Lb, Action::Rb, Action::Lt, Action::Rt,
             Action::Start, Action::View, Action::Char('a'), Action::Char('\u{8}'), Action::Char('\r'), Action::Click(100., 300.), Action::Click(400., 700.), Action::Scroll(1.)];
-        let roots: [fn() -> Box<dyn Screen>; 5] = [|| Box::new(Settings::default()), || Box::new(Wizard::default()), || Box::new(QuickSettings::default()),
-            || Box::new(LogPod::default()), || Box::new(PicnicPod::default())];
+        let roots: [fn() -> Box<dyn Screen>; 7] = [|| Box::new(Settings::default()), || Box::new(Wizard::default()), || Box::new(QuickSettings::default()),
+            || Box::new(LogPod::default()), || Box::new(PicnicPod::default()),
+            || Box::new(import::Import::default()), || Box::new(optimize::Optimize::default())];
         let mut seed = 0x2545_F491_4F6C_DD1Du64;
         let mut rng = move |n: usize| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed >> 33) as usize % n };
         for make in roots {
@@ -706,13 +707,21 @@ mod tests {
                     2 => { ctx.shots.pop(); }
                     3 => { ctx.status = Default::default(); ctx.hw = Default::default(); }
                     4 => ctx = kit::sample::ctx(),
-                    5 => ctx.picked = Some((["theme_zip", "wallpaper", "watched", "emulator", "wizard_folder", "wizard_roms"][rng(6)], "/p/q".into())),
+                    5 => ctx.picked = Some((["theme_zip", "wallpaper", "watched", "emulator", "wizard_folder", "wizard_roms", "import", "import_root"][rng(8)], "/p/q".into())),
                     6 => ctx.cfg.noise.clear(),
                     7 => stack = vec![make()],
+                    8 => ctx.optimize = Some(crate::sys::optimize::Found {
+                        pins: (0..rng(4)).map(|i| crate::sys::optimize::Item { id: i.to_string(), label: "Pin".into(), keep: i > 0 }).collect(),
+                        apps: (0..rng(4)).map(|i| crate::sys::optimize::Item { id: i.to_string(), label: "App".into(), keep: i > 1 }).collect(),
+                        removed: (0..rng(2)).map(|_| crate::sys::optimize::Removed { label: "Gone".into(), family: "x".into() }).collect(),
+                    }),
+                    9 => ctx.import_plan = Some(crate::library::import::Plan { known: rng(2), items: (0..rng(4)).map(|i| crate::library::import::Item {
+                        main: "/a.bin".into(), title: "A".into(), system: (i > 1).then(|| "psx".into()), choices: vec!["psx".into(); i], unpack: false, problem: (i == 3).then(|| "Broken".into()) }).collect() }),
                     _ => {}
                 }
                 let a = actions[rng(actions.len())].clone();
                 let (before, depth) = (rice_sent(&ctx), stack.len());
+                stack.last_mut().unwrap().update(&mut ctx);
                 let nav = stack.last_mut().unwrap().handle(a.clone(), &mut ctx);
                 // Only a dialog pushed on top may send it, and only for A.
                 if rice_sent(&ctx) != before { assert!(depth > 1 && a == Action::A && matches!(nav, Nav::Pop), "step {step}") }
