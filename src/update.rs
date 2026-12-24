@@ -102,4 +102,14 @@ mod tests {
         std::fs::write(f.path(), b"abc").unwrap();
         assert_eq!(sha256(f.path()).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
+
+    /// Needs a build made with GITHUB_REPOSITORY set and an older version than the latest release.
+    #[test]
+    #[ignore = "downloads the published release"]
+    fn downloads_the_published_release() {
+        let t = tempfile::tempdir().unwrap();
+        let u = check(t.path()).unwrap().expect("a newer release");
+        assert!(std::fs::metadata(&u.installer).unwrap().len() > 1 << 20);
+        assert_eq!(check(t.path()).unwrap().unwrap().version, u.version, "the second check reuses the download");
+    }
 }
