@@ -195,3 +195,42 @@ impl Screen for Confirm {
     fn hints(&self, _: &Ctx) -> Vec<(Button, String)> { vec![(Button::A, "Choose".into()), (Button::B, "Cancel".into())] }
     fn overlay(&self) -> bool { true }
 }
+
+/// Rough width of one line of Poppins, for sizing panels around text.
+pub fn text_w(s: &str, size: f32) -> f32 { s.chars().count() as f32 * size * 0.6 }
+
+#[cfg(test)]
+pub(crate) mod sample {
+    use super::*;
+    use crate::{config::Config, sys, theme::Theme};
+
+    fn game(id: i64, title: &str, platform: &str) -> Game {
+        Game {
+            id, source: Source::Steam, source_key: id.to_string(), title: title.into(), sort_title: title.to_lowercase(), platform: platform.into(),
+            launch: LaunchSpec { target: LaunchTarget::Exe("x".into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None },
+            install_dir: None, meta: Metadata::default(), favorite: false, hidden: false, missing: false, added_at: 0,
+            playtime_s: 600, play_count: 2, last_played: Some(crate::db::now() - 7200 * id),
+            art: Art { grid: (id % 2 == 0).then(|| "g.png".into()), ..Default::default() },
+        }
+    }
+
+    pub fn ctx() -> Ctx {
+        let now = crate::db::now();
+        Ctx {
+            cfg: Config::default(), theme: Theme::builtin(true), themes: vec!["default".into(), "other".into()],
+            games: (1..8).map(|i| game(i, &format!("A game with a rather long title number {i}"), if i > 4 { "snes" } else { "windows" })).collect(),
+            folders: vec![],
+            sessions: (0..40).map(|i| Session { id: i, game_id: 1 + i % 5, started_at: now - i * 20_000, ended_at: Some(now - i * 20_000 + 5000), active_s: 4000 }).collect(),
+            layouts: vec![],
+            roots: vec![WatchedRoot { id: 1, path: "/games".into(), rule: WatchRule { mode: ScanMode::Flat, platform: None, ignore: vec![], exe_override: Default::default() } }],
+            shots: vec![(Some(1), (0..30).map(|i| format!("{i}.png").into()).collect()), (None, vec!["u.png".into()])],
+            status: sys::status::Status { battery_pct: Some(8), charging: true, wifi: sys::status::Radio::Connected, bluetooth: sys::status::Radio::On,
+                volume: Some(0.5), brightness: Some(50), refresh_hz: Some(120), refresh_options: vec![60, 120], dnd: None, muted: false },
+            hw: sys::hardware::State { model: sys::hardware::Model::RogAlly, model_name: "ROG Ally".into(),
+                caps: sys::hardware::Caps { profiles: true, watts: Some((7, 30)), fan_curve: true, cpu_boost: true, led: true,
+                    vram_options: vec![sys::hardware::Vram::Auto, sys::hardware::Vram::Gb(4)], pad_mode: true, armoury_crate: true, handheld_companion: false },
+                vrr: Some(true), ..Default::default() },
+            riced: true, secrets: vec!["steamgriddb"], busy: Some(("Scanning".into(), Some(0.5))), picked: None, t: 100., dt: 0.016, cmds: vec![],
+        }
+    }
+}

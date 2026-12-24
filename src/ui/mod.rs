@@ -7,6 +7,7 @@ pub mod kit;
 pub mod chrome;
 pub mod home;
 pub mod info;
+pub mod keyboard;
 pub mod menus;
 pub mod pods;
 pub mod settings;
@@ -59,6 +60,7 @@ pub enum AppCmd {
     /// Minimise (keep running) or close, leaving a usable desktop.
     ExitToDesktop { close: bool },
     SelectTheme(String),
+    ImportTheme(PathBuf),
 }
 
 #[derive(Clone, Debug, PartialEq)]
