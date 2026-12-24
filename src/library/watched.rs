@@ -45,7 +45,7 @@ fn walk(dir: &Path, depth: u32, limit: usize) -> Result<(Vec<Entry>, bool)> {
     Ok((out, false))
 }
 
-fn extension(p: &Path) -> String { p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default() }
+pub(super) fn extension(p: &Path) -> String { p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default() }
 
 static TAGS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\[[^\]]*\]|\{[^}]*\}").ok());
 static REGIONS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\([^)]*\)").ok());
@@ -53,7 +53,7 @@ static BUILDS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(
     r"(?i)[\s.-]+(?:\((?:v?\d+(?:\.\d+)+|build[^)]*|x64|x86)\)|(?:v\.?\d+(?:\.\d+)*[a-z]?|\d+\.\d+\.\d+(?:\.\d+)*|build[\s.-]?\d+|win(?:32|64)|x64|x86|repack|portable)\b)").ok());
 
 /// "Some_Game_v1.2 [GOG]" becomes "Some Game"; numbers that belong to the name stay.
-fn clean_title(raw: &str, rom: bool) -> String {
+pub(super) fn clean_title(raw: &str, rom: bool) -> String {
     let cut = |s: String, re: &LazyLock<Option<Regex>>| match re.as_ref() { Some(re) => re.replace_all(&s, " ").into_owned(), None => s };
     let mut s = cut(raw.replace('_', " "), &TAGS);
     if rom { s = cut(s, &REGIONS) }
@@ -171,21 +171,32 @@ fn flat(root: &WatchedRoot, skip: &[String]) -> Result<Vec<Found>> {
         .collect())
 }
 
-/// Files that an .m3u, .cue or .gdi stands in for, in `norm` form.
-fn listed_discs(list: &Path, text: &str) -> Vec<String> {
-    let dir = list.parent().unwrap_or(Path::new(""));
-    let kind = extension(list);
-    text.lines().map(str::trim).filter_map(|line| match kind.as_str() {
+/// Every file below `dir`, not following links.
+pub(super) fn files_in(dir: &Path) -> Result<Vec<PathBuf>> {
+    let (entries, cut) = walk(dir, DEPTH, ROOT_ENTRIES)?;
+    ensure!(!cut, "too many files in {}", dir.display());
+    Ok(entries.into_iter().filter(|e| !e.is_dir).map(|e| e.path).collect())
+}
+
+/// File names in an "m3u", "cue" or "gdi", as written.
+pub(super) fn listed_names(kind: &str, text: &str) -> Vec<String> {
+    text.lines().map(str::trim).filter_map(|line| match kind {
         "m3u" => (!line.is_empty() && !line.starts_with('#')).then_some(line),
         "cue" => {
             let rest = line.get(..5).filter(|w| w.eq_ignore_ascii_case("FILE ")).and_then(|_| line.get(5..))?.trim();
             match rest.strip_prefix('"') { Some(q) => q.split('"').next(), None => rest.split_whitespace().next() }
         }
         _ => match line.split_once('"') { Some((_, q)) => q.split('"').next(), None => line.split_whitespace().nth(4) },
-    }).map(|name| norm(&dir.join(name.replace('\\', "/").trim_start_matches("./")))).collect()
+    }).map(str::to_owned).collect()
 }
 
-fn accepts(p: &Platform, file: &Path) -> bool {
+/// Files that an .m3u, .cue or .gdi stands in for, in `norm` form.
+fn listed_discs(list: &Path, text: &str) -> Vec<String> {
+    let dir = list.parent().unwrap_or(Path::new(""));
+    listed_names(&extension(list), text).iter().map(|name| norm(&dir.join(name.replace('\\', "/").trim_start_matches("./")))).collect()
+}
+
+pub(super) fn accepts(p: &Platform, file: &Path) -> bool {
     let name = file.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let ends = |ext: &str| name.ends_with(&format!(".{}", ext.to_lowercase()));
     if p.ignore.iter().any(|e| ends(e)) { return false }
@@ -221,7 +232,7 @@ fn roms_in(dir: &Path, p: &Platform, skip: &[String], cfg: &Config, out: &mut Ve
     Ok(())
 }
 
-fn by_folder<'a>(platforms: &'a [Platform], name: &str) -> Option<&'a Platform> {
+pub(super) fn by_folder<'a>(platforms: &'a [Platform], name: &str) -> Option<&'a Platform> {
     platforms.iter().find(|p| p.id.eq_ignore_ascii_case(name))
         .or_else(|| platforms.iter().find(|p| p.folders.iter().any(|f| f.eq_ignore_ascii_case(name))))
 }

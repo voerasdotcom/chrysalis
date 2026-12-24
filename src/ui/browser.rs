@@ -37,7 +37,8 @@ impl Browser {
         std::thread::spawn(move || { let _ = tx.send(listing(d.as_deref(), files)); });
         *self = Self { id: self.id, files, dir, entries: vec![], error: None, rx: Some(rx), list: List::default() };
     }
-    fn can_pick(&self) -> bool { !self.files && self.dir.is_some() && self.error.is_none() }
+    /// ROMs can be imported one at a time or as a folder.
+    fn can_pick(&self) -> bool { (!self.files || self.id == "import") && self.dir.is_some() && self.error.is_none() }
     fn rows(&self) -> Vec<Row> {
         let mut v = vec![];
         if self.can_pick() { v.push(Row::new("Use this folder", Value::None).icon(Icon::Check)) }

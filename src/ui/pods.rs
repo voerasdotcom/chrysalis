@@ -59,13 +59,13 @@ pub fn ranking(sessions: &[Session]) -> Vec<Rank> {
 
 fn title(ctx: &Ctx, id: GameId) -> String { ctx.game(id).map_or("Removed game".into(), |g| g.title.clone()) }
 
-fn heading(dl: &mut DrawList, ctx: &Ctx, r: Rect, text: &str) {
+pub(super) fn heading(dl: &mut DrawList, ctx: &Ctx, r: Rect, text: &str) {
     dl.text(Rect::new(r.x + 40., r.y + 20., r.w - 80., 60.), text, TITLE, Weight::SemiBold, ctx.theme.accent.1, Align::Left);
 }
 
-fn note(dl: &mut DrawList, ctx: &Ctx, r: Rect, text: &str) { dl.text(r, text, BODY, Weight::SemiBold, ctx.theme.text2, Align::Center) }
+pub(super) fn note(dl: &mut DrawList, ctx: &Ctx, r: Rect, text: &str) { dl.text(r, text, BODY, Weight::SemiBold, ctx.theme.text2, Align::Center) }
 
-const BODY_R: Rect = Rect::new(60., 120., 1800., 860.);
+pub(super) const BODY_R: Rect = Rect::new(60., 120., 1800., 860.);
 
 #[derive(Default)]
 pub struct LogPod { ranking: bool, /// Days back from today.

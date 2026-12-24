@@ -41,6 +41,7 @@ pub fn start(ctx: &Ctx) -> Menu {
     m.add(Icon::Sun, "Quick Settings", |_| Nav::Replace(Box::new(chrome::QuickSettings::default())));
     m.add(Icon::Edit, "Edit Grid", |ctx| { ctx.grid_req = Some(GridReq::Edit); Nav::Home });
     m.add(Icon::Plus, "New", |ctx| Nav::Replace(Box::new(new_item(ctx))));
+    m.add(Icon::Download, "Import ROMs", |_| Nav::Replace(Box::new(import::Import::default())));
     m.add(Icon::Check, "Select games", |ctx| { ctx.grid_req = Some(GridReq::Select); Nav::Home });
     let label = |s: Sort| match s { Sort::Manual => "Manual", Sort::AZ => "A-Z", Sort::RecentlyPlayed => "Recently Played", Sort::MostPlayed => "Most Played", Sort::DateAdded => "Date Added", Sort::Platform => "Platform" };
     m.row(Row::new("Sort", Value::Text(label(ctx.cfg.sort).into())).icon(Icon::Layers), move |_| {

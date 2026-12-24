@@ -122,5 +122,16 @@ fn main() {
     st.shot("pod_log", &mut l, &mut [Box::new(pods::LogPod::default())], &[]);
     st.shot("pod_log_rank", &mut c, &mut [Box::new(pods::LogPod::default())], &[Action::Rb]);
     st.shot("pod_picnic", &mut c, &mut [Box::new(pods::PicnicPod::default())], &[]);
+    let rom = |t: &str, s: Option<&str>, f: &str, unpack, problem: Option<&str>| chrysalis::library::import::Item { main: format!("D:/Downloads/{f}").into(), title: t.into(),
+        system: s.map(Into::into), choices: vec!["genesis".into(), "psx".into()], unpack, problem: problem.map(Into::into) };
+    let mut im = fresh(&|_| {});
+    im.platforms = chrysalis::library::platforms::load(Path::new("/nonexistent")).0;
+    im.cfg.emulators = [("retroarch".into(), "C:/RetroArch/retroarch.exe".into()), ("pcsx2".into(), "C:/PCSX2/pcsx2-qt.exe".into())].into();
+    im.roots = vec![WatchedRoot { id: 1, path: "D:/ROMs".into(), rule: WatchRule { mode: ScanMode::RomPlatform, platform: None, ignore: vec![], exe_override: Default::default() } }];
+    let mut screen = import::Import::default();
+    screen.update(&mut im);
+    im.import_plan = Some(chrysalis::library::import::Plan { known: 2, items: vec![rom("Quest", Some("snes"), "Quest (USA).sfc", false, None), rom("Epic", Some("ps2"), "Epic.zip", true, None),
+        rom("Racer", Some("psp"), "Racer.iso", false, None), rom("Mystery", None, "mystery.bin", false, None), rom("Broken", None, "Broken.cue", false, Some("Broken (Track 1).bin is missing"))] });
+    st.shot("import", &mut im, &mut [Box::new(screen)], &mv(Dir::Down, 4));
     for i in 0..8 { st.shot(&format!("wizard_{i}"), &mut c, &mut [Box::new(wizard::Wizard::default())], &(0..i).flat_map(|_| [vec![Action::Move(Dir::Down, true); 12], vec![Action::A]].concat()).collect::<Vec<_>>()) }
 }

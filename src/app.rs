@@ -33,6 +33,7 @@ pub enum Ev {
     Shots(Vec<(Option<GameId>, Vec<PathBuf>)>),
     Theme(Box<Theme>), Themes(Vec<String>), Platforms(Vec<library::platforms::Platform>),
     Emulators(std::collections::BTreeMap<String, PathBuf>),
+    ImportPlan(library::import::Plan),
     Secrets(Vec<&'static str>),
     Riced(bool),
     Busy(Option<(String, Option<f32>)>),
@@ -308,6 +309,19 @@ impl App {
                     out.report("Explorer did not start", sys::desktop::ensure_shell());
                     out.send(if close { Ev::Quit } else { Ev::Minimize });
                 }),
+                AppCmd::PlanImport(p) => { let dir = self.paths.dir.join("platforms"); self.heavy.run(move |db, out| {
+                    out.send(Ev::Busy(Some(("Checking ROMs".into(), None))));
+                    let known: Vec<String> = db.games().unwrap_or_default().into_iter().filter(|g| g.source == Source::Rom && !g.missing).map(|g| g.source_key).collect();
+                    let r = library::import::plan(&p, &library::platforms::load(&dir).0, &known);
+                    out.send(Ev::Busy(None));
+                    out.send(Ev::ImportPlan(r.as_ref().cloned().unwrap_or_default()));
+                    out.report("Can't read that", r.map(drop));
+                }) }
+                AppCmd::Import { items, root, keep } => {
+                    let dir = self.paths.dir.join("platforms");
+                    self.heavy.run(move |db, out| { out.report("Import failed", import_roms(db, out, &items, &root, keep, &library::platforms::load(&dir).0)); });
+                    self.rescan();
+                }
                 AppCmd::SelectTheme(t) => self.ctx.config(|c| c.theme = t),
                 AppCmd::ImportTheme(zip) => { let dir = self.paths.themes(); self.db.run(move |_, out| {
                     let r = theme::import_zip(&zip, &dir).map(|n| out.send(Ev::Toast(format!("Theme \"{n}\" added"), false)));
@@ -384,6 +398,35 @@ impl App {
 
 fn present(dir: &Path) -> Vec<&'static str> { SECRETS.into_iter().filter(|n| sys::secret::get(dir, n).is_some()).collect() }
 
+fn import_roms(db: &mut Db, out: &Out, items: &[library::import::Item], root: &Path, keep: bool, platforms: &[library::platforms::Platform]) -> Result<()> {
+    let rule = WatchRule { mode: ScanMode::RomPlatform, platform: None, ignore: vec![], exe_override: Default::default() };
+    match db.watched_roots()?.iter().find(|r| r.path == root) {
+        Some(r) => anyhow::ensure!(r.rule.mode == rule.mode && r.rule.platform.is_none(), "{} is already watched for other games. Choose another ROM folder", root.display()),
+        None => db.set_watched_root(root, &rule)?,
+    }
+    let had: std::collections::HashSet<String> = db.games()?.into_iter().map(|g| g.platform).collect();
+    let folders = db.folders()?;
+    let (mut done, mut errors, mut systems) = (0, vec![], std::collections::BTreeSet::new());
+    for (i, item) in items.iter().enumerate() {
+        out.send(Ev::Busy(Some((format!("Importing {}", item.title), Some(i as f32 / items.len() as f32)))));
+        let Some(p) = platforms.iter().find(|p| Some(&p.id) == item.system.as_ref()) else { continue };
+        match library::import::import(item, root, p, keep) {
+            Ok(()) => { done += 1; systems.insert(&p.id); }
+            Err(e) => { log::error!("import {}: {e:#}", item.main.display()); errors.push(format!("{}: {e}", item.title)) }
+        }
+    }
+    // Only with a system's first game, so a deleted folder does not come back.
+    for p in platforms.iter().filter(|p| systems.contains(&p.id) && !had.contains(&p.id)) {
+        let rule = SmartRule::Platform(p.id.clone());
+        if !folders.iter().any(|f| f.rule.as_ref() == Some(&rule)) { db.add_folder(&p.name, &p.color, None, Some(&rule))?; }
+    }
+    if done > 0 { out.send(Ev::Toast(format!("Imported {done} {}", if done == 1 { "game" } else { "games" }), false)) }
+    let more = errors.len().saturating_sub(3);
+    for e in errors.into_iter().take(3) { out.send(Ev::Toast(e, true)) }
+    if more > 0 { out.send(Ev::Toast(format!("{more} more were not imported. Details are in chrysalis.log"), true)) }
+    Ok(())
+}
+
 fn shots(db: &Db, cfg: &Config, out: &Out) {
     let mut dirs = cfg.picnic_dirs.clone();
     if let Some(h) = std::env::var_os("USERPROFILE").map(PathBuf::from) { dirs.extend([h.join("Videos/Captures"), h.join("Pictures/Screenshots")]) }
@@ -434,6 +477,7 @@ impl ApplicationHandler<Ev> for App {
             Ev::Theme(t) => { self.ctx.theme = *t; self.ctx.rev += 1; self.audio.configure(&self.ctx.theme, &self.ctx.cfg); self.sync_led() }
             Ev::Themes(t) => self.ctx.themes = t,
             Ev::Platforms(p) => self.ctx.platforms = p,
+            Ev::ImportPlan(p) => self.ctx.import_plan = Some(p),
             Ev::Emulators(m) => { for (k, v) in &m { self.applied.emulators.entry(k.clone()).or_insert_with(|| v.clone()); } self.ctx.config(|c| for (k, v) in m { c.emulators.entry(k).or_insert(v); }); self.dispatch() }
             Ev::Secrets(s) => self.ctx.secrets = s,
             Ev::Riced(r) => self.ctx.riced = r,

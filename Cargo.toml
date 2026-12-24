@@ -23,6 +23,8 @@ ureq = { version = "3", features = ["json"] }
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "dx12", "vulkan"] }
 winit = "0.30"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+chd = "0.4"
+flate2 = "1.1.11"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
@@ -79,6 +81,7 @@ windows = { version = "0.62", features = [
 ] }
 
 [dev-dependencies]
+chd = { version = "0.4", features = ["encode"] }
 tempfile = "3"
 
 [profile.release]

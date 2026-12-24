@@ -8,6 +8,7 @@ pub mod browser;
 pub mod chrome;
 pub mod grid;
 pub mod home;
+pub mod import;
 pub mod info;
 pub mod keyboard;
 pub mod menus;
@@ -63,6 +64,9 @@ pub enum AppCmd {
     ExitToDesktop { close: bool },
     SelectTheme(String),
     ImportTheme(PathBuf),
+    /// Work out what a file or folder holds; the answer arrives as `Ctx::import_plan`.
+    PlanImport(PathBuf),
+    Import { items: Vec<crate::library::import::Item>, root: PathBuf, keep: bool },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +97,7 @@ pub struct Ctx {
     pub busy: Option<(String, Option<f32>)>,
     /// Last picker result, tagged with the id passed to PickFolder / PickFile. Take it when consumed.
     pub picked: Option<(&'static str, PathBuf)>,
+    pub import_plan: Option<crate::library::import::Plan>,
     /// Seconds since start, and since the last frame (clamped to 50 ms).
     pub t: f64,
     pub dt: f32,
@@ -111,7 +116,7 @@ pub enum GridReq { Add(ItemRef), Edit, Select, Focus(GameId) }
 impl Ctx {
     pub fn new(cfg: Config, theme: Theme) -> Self {
         Self { cfg, theme, themes: vec!["default".into()], games: vec![], folders: vec![], sessions: vec![], layouts: vec![], roots: vec![], platforms: vec![], shots: vec![],
-            status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], busy: None, picked: None, t: 0., dt: 0., cmds: vec![],
+            status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], busy: None, picked: None, import_plan: None, t: 0., dt: 0., cmds: vec![],
             rev: 1, grid_req: None, playing: None }
     }
     pub fn send(&mut self, c: AppCmd) { self.cmds.push(c) }
