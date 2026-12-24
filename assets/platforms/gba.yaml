@@ -1,0 +1,12 @@
+name: Game Boy Advance
+folders: [gameboyadvance]
+cocoon:
+  folder: orchid
+scrape:
+  screenscraper: 12
+  igdb: 24
+players:
+  - retroarch: mgba
+    files: [gba, zip, 7z]
+  - retroarch: vbam
+    files: [gba, zip, 7z]

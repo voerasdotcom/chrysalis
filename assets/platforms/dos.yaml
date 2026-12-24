@@ -1,0 +1,10 @@
+name: DOS
+folders: [msdos]
+cocoon:
+  folder: obsidian
+scrape:
+  screenscraper: 135
+  igdb: 13
+players:
+  - retroarch: dosbox_pure
+    files: [dosz, conf, m3u, zip]

@@ -1,0 +1,12 @@
+name: Nintendo Switch
+folders: [nsw]
+cocoon:
+  folder: coral
+scrape:
+  screenscraper: 225
+  igdb: 130
+players:
+  - name: Ryujinx
+    exe: ryujinx
+    args: ["--fullscreen", "{file.path}"]
+    files: [nsp, xci, nca, nro, nso]

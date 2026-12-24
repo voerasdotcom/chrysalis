@@ -1,0 +1,14 @@
+name: Sony PlayStation 2
+folders: [playstation2]
+cocoon:
+  folder: stormy
+scrape:
+  screenscraper: 58
+  igdb: 8
+players:
+  - name: PCSX2
+    exe: pcsx2
+    args: ["-batch", "-fullscreen", "--", "{file.path}"]
+    files: [iso, chd, cso, zso, gz, bin, mdf, img, nrg, m3u]
+  - retroarch: pcsx2
+    files: [iso, chd, cso, bin, m3u]

@@ -233,6 +233,8 @@ impl App {
             let on = new.start_with_windows;
             self.os.run(move |_, out| { out.report("Can't change startup", sys::desktop::set_start_with_windows(on)); });
         }
+        // ROM launch commands are resolved during a scan.
+        if new.setup_done && (&old.emulators, &old.players) != (&new.emulators, &new.players) { self.rescan() }
         if old.picnic_dirs != new.picnic_dirs { self.heavy.run(move |db, out| shots(db, &new, out)) }
     }
 
@@ -379,7 +381,7 @@ fn present(dir: &Path) -> Vec<&'static str> { SECRETS.into_iter().filter(|n| sys
 fn shots(db: &Db, cfg: &Config, out: &Out) {
     let mut dirs = cfg.picnic_dirs.clone();
     if let Some(h) = std::env::var_os("USERPROFILE").map(PathBuf::from) { dirs.extend([h.join("Videos/Captures"), h.join("Pictures/Screenshots")]) }
-    let userdata = library::steam::install_dir().map(|d| d.join("userdata"));
+    let userdata = library::steam::root().map(|d| d.join("userdata"));
     out.send(Ev::Shots(library::shots::collect(&dirs, userdata.as_deref(), &db.games().unwrap_or_default())));
 }
 
@@ -425,7 +427,7 @@ impl ApplicationHandler<Ev> for App {
             Ev::Shots(s) => self.ctx.shots = s,
             Ev::Theme(t) => { self.ctx.theme = *t; self.ctx.rev += 1; self.audio.configure(&self.ctx.theme, &self.ctx.cfg); self.sync_led() }
             Ev::Themes(t) => self.ctx.themes = t,
-            Ev::Emulators(m) => { self.ctx.config(|c| for (k, v) in m { c.emulators.entry(k).or_insert(v); }); self.dispatch() }
+            Ev::Emulators(m) => { for (k, v) in &m { self.applied.emulators.entry(k.clone()).or_insert_with(|| v.clone()); } self.ctx.config(|c| for (k, v) in m { c.emulators.entry(k).or_insert(v); }); self.dispatch() }
             Ev::Secrets(s) => self.ctx.secrets = s,
             Ev::Riced(r) => self.ctx.riced = r,
             Ev::Busy(b) => self.ctx.busy = b,

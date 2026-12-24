@@ -1,0 +1,10 @@
+name: Commodore 64
+folders: [commodore64]
+cocoon:
+  folder: breeze
+scrape:
+  screenscraper: 66
+  igdb: 15
+players:
+  - retroarch: vice_x64
+    files: [d64, t64, tap, prg, crt, m3u, zip, 7z]

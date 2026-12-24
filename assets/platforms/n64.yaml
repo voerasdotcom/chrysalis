@@ -1,0 +1,12 @@
+name: Nintendo 64
+folders: [nintendo64]
+cocoon:
+  folder: mint
+scrape:
+  screenscraper: 14
+  igdb: 4
+players:
+  - retroarch: mupen64plus_next
+    files: [z64, n64, v64, zip, 7z]
+  - retroarch: parallel_n64
+    files: [z64, n64, v64, zip, 7z]

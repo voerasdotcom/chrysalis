@@ -1,0 +1,16 @@
+name: Nintendo DS
+folders: [ds]
+cocoon:
+  folder: slate
+scrape:
+  screenscraper: 15
+  igdb: 20
+players:
+  - name: melonDS
+    exe: melonds
+    args: ["-f", "{file.path}"]
+    files: [nds, zip, 7z]
+  - retroarch: melondsds
+    files: [nds]
+  - retroarch: desmume
+    files: [nds]

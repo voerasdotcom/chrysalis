@@ -1,0 +1,12 @@
+name: Sega Genesis / Mega Drive
+folders: [megadrive, md]
+cocoon:
+  folder: obsidian
+scrape:
+  screenscraper: 1
+  igdb: 29
+players:
+  - retroarch: genesis_plus_gx
+    files: [md, gen, smd, bin, zip, 7z]
+  - retroarch: picodrive
+    files: [md, gen, smd, bin, zip, 7z]

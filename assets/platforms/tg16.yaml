@@ -1,0 +1,12 @@
+name: TurboGrafx-16
+folders: [pcengine, pce]
+cocoon:
+  folder: dawn
+scrape:
+  screenscraper: 31
+  igdb: 86
+players:
+  - retroarch: mednafen_pce_fast
+    files: [pce, zip, 7z]
+  - retroarch: mednafen_pce
+    files: [pce, zip, 7z]

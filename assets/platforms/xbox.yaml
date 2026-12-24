@@ -1,0 +1,12 @@
+name: Microsoft Xbox
+folders: [ogxbox]
+cocoon:
+  folder: mint
+scrape:
+  screenscraper: 32
+  igdb: 11
+players:
+  - name: xemu
+    exe: xemu
+    args: ["-full-screen", "-dvd_path", "{file.path}"]
+    files: [iso]

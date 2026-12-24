@@ -1,0 +1,10 @@
+name: WonderSwan Color
+folders: [wsc]
+cocoon:
+  folder: orchid
+scrape:
+  screenscraper: 46
+  igdb: 123
+players:
+  - retroarch: mednafen_wswan
+    files: [wsc, ws, zip, 7z]

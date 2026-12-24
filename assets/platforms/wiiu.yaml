@@ -1,0 +1,12 @@
+name: Nintendo Wii U
+folders: [wii-u]
+cocoon:
+  folder: breeze
+scrape:
+  screenscraper: 18
+  igdb: 41
+players:
+  - name: Cemu
+    exe: cemu
+    args: ["-f", "-g", "{file.path}"]
+    files: [wua, wud, wux, rpx]

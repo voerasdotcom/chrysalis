@@ -1,0 +1,12 @@
+name: TurboGrafx-CD
+folders: [tgcd, pcenginecd]
+cocoon:
+  folder: dawn
+scrape:
+  screenscraper: 114
+  igdb: 150
+players:
+  - retroarch: mednafen_pce_fast
+    files: [cue, chd, m3u, ccd]
+  - retroarch: mednafen_pce
+    files: [cue, chd, m3u, ccd]

@@ -1,0 +1,10 @@
+name: Sega Dreamcast
+folders: [dc]
+cocoon:
+  folder: dawn
+scrape:
+  screenscraper: 23
+  igdb: 23
+players:
+  - retroarch: flycast
+    files: [gdi, cdi, chd, cue, m3u]

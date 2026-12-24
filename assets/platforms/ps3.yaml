@@ -1,0 +1,12 @@
+name: Sony PlayStation 3
+folders: [playstation3]
+cocoon:
+  folder: obsidian
+scrape:
+  screenscraper: 59
+  igdb: 9
+players:
+  - name: RPCS3
+    exe: rpcs3
+    args: ["--no-gui", "--fullscreen", "{file.path}"]
+    files: [iso, bin]
