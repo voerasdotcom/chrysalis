@@ -1,12 +1,14 @@
 //! Takes the original ROM out of an unpacked Virtual Console game, so that an ordinary emulator can play it.
 //! The package itself is only read. Games that no ordinary emulator could play from it are refused with the reason.
-use super::{archive, watched, wiiu::{self, Title}};
+use super::{watched, wiiu::{self, Title}};
 use crate::{config::Config, library::platforms::Platform, model::{Found, Source}};
 use anyhow::{Context, Result, bail, ensure};
 use md5::{Digest, Md5};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+
+mod ds;
 
 const MAX: u64 = 512 << 20;
 
@@ -33,8 +35,8 @@ pub fn apply(found: &mut [Found], platforms: &[Platform], cfg: &Config, dir: &Pa
     let mut errors = vec![];
     for f in found.iter_mut().filter(|f| f.source == Source::Rom && f.source_key.ends_with(".rpx") && extension(&f.platform).is_some()) {
         let Some((t, p)) = wiiu::of(Path::new(&f.source_key)).zip(watched::by_folder(platforms, &f.platform)) else { continue };
-        match convert(&t, dir, say) {
-            Ok(rom) => f.launch = watched::rom(&rom, String::new(), p, cfg).launch,
+        match convert(&t, cfg, dir, say) {
+            Ok(rom) => f.launch = watched::rom(&rom, String::new(), &players(p, &rom), cfg).launch,
             Err(e) => { log::warn!("{} stays a Wii U package: {e:#}", f.title); errors.push(format!("{}: {e}", f.title)) }
         }
     }
@@ -42,10 +44,11 @@ pub fn apply(found: &mut [Found], platforms: &[Platform], cfg: &Config, dir: &Pa
 }
 
 /// Files are never deleted or replaced: some emulators keep saves next to them.
-fn convert(t: &Title, dir: &Path, say: &dyn Fn(String)) -> Result<PathBuf> {
+fn convert(t: &Title, cfg: &Config, dir: &Path, say: &dyn Fn(String)) -> Result<PathBuf> {
     let ext = extension(t.system).context("not a Virtual Console game")?;
     let own = if t.id.is_empty() { t.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() } else { t.id.clone() };
     let name = super::downloads::folder_name(&t.name);
+    if t.system == "nds" { return ds::convert(t, cfg, &dir.join("nds").join(super::downloads::folder_name(&own)), &name, say) }
     let to = dir.join(t.system).join(super::downloads::folder_name(&own)).join(format!("{}.{ext}", if name.is_empty() { "game" } else { &name }));
     if to.is_file() { return Ok(to) }
     say(format!("Converting {}", t.name));
@@ -54,15 +57,25 @@ fn convert(t: &Title, dir: &Path, say: &dyn Fn(String)) -> Result<PathBuf> {
         "nes" => sections(&read(&t.rpx)?)?.iter().find_map(|s| nes(s)).context("no NES cartridge inside. Famicom Disk games need Cemu")?,
         "snes" => sections(&read(&t.rpx)?)?.iter().find_map(|s| snes(s)).context("no SNES cartridge inside")??,
         "n64" => n64(&content.join("rom"))?,
-        "nds" => nds(&content)?,
         "gba" => gba(&content)?,
         _ => tg16(&read(&content.join("pceemu/pce.pkg"))?)?,
     };
+    save(&to, &rom)?;
+    Ok(to)
+}
+
+fn save(to: &Path, rom: &[u8]) -> Result<()> {
     fs::create_dir_all(to.parent().context("no folder")?)?;
     let part = to.with_extension("part");
     fs::write(&part, rom)?;
-    fs::rename(&part, &to)?;
-    Ok(to)
+    Ok(fs::rename(&part, to)?)
+}
+
+/// `p` with only the players that can start `rom`.
+pub fn players(p: &Platform, rom: &Path) -> Platform {
+    let mut p = p.clone();
+    if rom.to_string_lossy().ends_with(ds::SCRAMBLED) { p.players.retain(|x| x.args.iter().any(|a| a.contains("desmume"))) }
+    p
 }
 
 /// Contents of a Wii U program (an ELF file with compressed sections).
@@ -183,20 +196,6 @@ fn n64(dir: &Path) -> Result<Vec<u8>> {
     Ok(rom)
 }
 
-fn nds(content: &Path) -> Result<Vec<u8>> {
-    let zip = fs::read_dir(content)?.flatten().map(|e| e.path().join("rom.zip")).find(|p| p.is_file()).context("no ROM inside")?;
-    let mut z = archive::open_zip(&zip)?;
-    for i in 0..z.len() {
-        let mut rom = vec![];
-        z.by_index(i)?.take(MAX).read_to_end(&mut rom)?;
-        if !has(&rom, 0xC0, &[0x24, 0xFF, 0xAE, 0x51]) || rom.len() < 0x4000 { continue }
-        // Empty on a cartridge; Nintendo's tools leave their own data there.
-        rom[0x1000..0x4000].fill(0);
-        return Ok(rom);
-    }
-    bail!("no DS ROM inside")
-}
-
 fn tg16(b: &[u8]) -> Result<Vec<u8>> {
     let word = |at: usize| -> Option<(usize, usize, &str)> {
         let rest = b.get(at + 4..)?;
@@ -311,12 +310,12 @@ fn psb_files(b: &[u8]) -> Option<Vec<(String, usize, usize)>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::io::Write;
 
     fn deflate(b: &[u8]) -> Vec<u8> { let mut e = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::fast()); e.write_all(b).unwrap(); e.finish().unwrap() }
-    fn noise(len: usize) -> Vec<u8> { let mut x = 1u32; (0..len).map(|_| { x = x.wrapping_mul(1_103_515_245).wrapping_add(12345); (x >> 16) as u8 }).collect() }
+    pub fn noise(len: usize) -> Vec<u8> { let mut x = 1u32; (0..len).map(|_| { x = x.wrapping_mul(1_103_515_245).wrapping_add(12345); (x >> 16) as u8 }).collect() }
 
     /// A program with one compressed section.
     fn rpx(section: &[u8]) -> Vec<u8> {
@@ -407,13 +406,16 @@ mod tests {
         n64[..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
         put("N64/content/rom/Utest.000", &n64);
         put("N64/content/config/Utest.000.ini", b"");
-        let mut nds = noise(0x5000);
-        nds[0xC0..0xC4].copy_from_slice(&[0x24, 0xFF, 0xAE, 0x51]);
-        let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
-        z.start_file("WUP-N-DTES.srl", zip::write::SimpleFileOptions::default()).unwrap();
-        z.write_all(&nds).unwrap();
-        put("NDS/content/0010/rom.zip", &z.finish().unwrap().into_inner());
-        nds[0x1000..0x4000].fill(0);
+        let (nds, stored_nds) = ds::tests::game();
+        for g in ["NDS", "Pokémon™ X"] {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+            z.start_file("WUP-N-DTES.srl", zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(&stored_nds).unwrap();
+            put(&format!("{g}/content/0010/rom.zip"), &z.finish().unwrap().into_inner());
+        }
+        put("NDS/content/0010/emulator.bin", &ds::tests::table());
+        // What 0.4.0 made of them.
+        for g in ["NDS/NDS", "Pokémon™ X/Pokemon X"] { put(&format!("../out/nds/{g}.nds"), &stored_nds) }
         let mut gba = noise(5000);
         gba[4..8].copy_from_slice(&[0x24, 0xFF, 0xAE, 0x51]);
         let (index, all) = m2(&gba);
@@ -425,25 +427,28 @@ mod tests {
         put("TG16/content/pceemu/pce.pkg", &pkg(&[entry("a.txt", b"x"), entry("Game.PCE", &pce)]));
         put("CD/content/pceemu/pce.pkg", &pkg(&[entry("Game.hcd", b"x")]));
         for g in ["NES", "SNES"] { put(&format!("{g}/content/config.ini"), b"") }
-        for g in ["N64", "NDS", "GBA", "TG16", "CD"] { put(&format!("{g}/code/main.rpx"), b"x") }
+        for g in ["N64", "NDS", "Pokémon™ X", "GBA", "TG16", "CD"] { put(&format!("{g}/code/main.rpx"), b"x") }
 
         let (all, _) = crate::library::platforms::load(Path::new("/nonexistent"));
         let mut cfg = Config::default();
         for e in ["cemu", "retroarch", "melonds"] { cfg.emulators.insert(e.into(), format!("/{e}.exe").into()); }
         let root = crate::model::WatchedRoot { id: 1, path: t.path().join("in"), rule: crate::model::WatchRule { mode: crate::model::ScanMode::RomPlatform, platform: None, ignore: vec![], exe_override: Default::default() } };
         let mut found = watched::scan(&root, &[], &all, &cfg).unwrap();
-        assert_eq!(found.len(), 7);
+        assert_eq!(found.len(), 8);
         let before = found.clone();
         let out = t.path().join("out");
         let errors = apply(&mut found, &all, &cfg, &out, &|_| {});
         assert_eq!(errors, ["CD: it is a CD game"]);
-        for (title, rom) in [("NES", &nes), ("SNES", &snes), ("N64", &n64), ("NDS", &nds), ("GBA", &gba), ("TG16", &pce)] {
+        for (title, rom) in [("NES", &nes), ("SNES", &snes), ("N64", &n64), ("NDS", &nds), ("Pokémon™ X", &stored_nds), ("GBA", &gba), ("TG16", &pce)] {
             let f = found.iter().find(|f| f.title == title).unwrap();
             let file = f.launch.args.last().unwrap();
             assert!(fs::read(file).unwrap() == *rom, "{title}");
             assert_eq!(wiiu::runs_on(&f.platform, &f.launch), f.platform);
             assert!(f.source_key.ends_with(".rpx"));
         }
+        let args = |t: &str| found.iter().find(|f| f.title == t).unwrap().launch.args.join(" ");
+        assert!(args("NDS").ends_with("NDS.nds") && !args("NDS").contains("desmume"));
+        assert!(args("Pokémon™ X").contains("desmume") && args("Pokémon™ X").ends_with("Pokemon X (DeSmuME).nds"), "{}", args("Pokémon™ X"));
         let cd = |v: &[Found]| v.iter().find(|f| f.title == "CD").unwrap().launch.clone();
         assert_eq!(cd(&found), cd(&before), "still starts in Cemu");
         // Nothing is converted twice, and damaged input never panics.

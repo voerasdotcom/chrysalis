@@ -9,25 +9,32 @@ const ROMAN_VALUE: [u8; 17] = [2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 1
 const EDITIONS: [&str; 8] = ["definitive", "deluxe", "complete", "ultimate", "special", "enhanced", "gold", "anniversary"];
 const SUFFIXES: [&str; 4] = [" game of year", " goty", " directors cut", " version"];
 
+/// The letter below an accent, for lower-case letters.
+pub fn unaccent(c: char) -> char {
+    match c {
+        'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' | 'ā' => 'a',
+        'è' | 'é' | 'ê' | 'ë' | 'ē' => 'e',
+        'ì' | 'í' | 'î' | 'ï' | 'ī' => 'i',
+        'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ō' | 'ø' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' | 'ū' => 'u',
+        'ñ' => 'n',
+        'ç' => 'c',
+        _ => c,
+    }
+}
+
 /// Lower-case words without punctuation, region tags, "the" or edition suffixes; roman numerals as digits.
 /// A lone "x" or "i" is left alone: "Mega Man X" is not "Mega Man 10".
 pub fn normalise(title: &str) -> String {
     let mut plain = String::new();
     let mut depth = 0u32;
-    for c in title.chars().flat_map(char::to_lowercase) {
+    for c in title.chars().flat_map(char::to_lowercase).map(unaccent) {
         match c {
             '(' | '[' => depth += 1,
             ')' | ']' => depth = depth.saturating_sub(1),
             _ if depth > 0 => {}
             '\'' | '’' | '™' | '®' | '©' => {}
             '&' => plain.push_str(" and "),
-            'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' | 'ā' => plain.push('a'),
-            'è' | 'é' | 'ê' | 'ë' | 'ē' => plain.push('e'),
-            'ì' | 'í' | 'î' | 'ï' | 'ī' => plain.push('i'),
-            'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ō' | 'ø' => plain.push('o'),
-            'ù' | 'ú' | 'û' | 'ü' | 'ū' => plain.push('u'),
-            'ñ' => plain.push('n'),
-            'ç' => plain.push('c'),
             c if c.is_alphanumeric() => plain.push(c),
             _ => plain.push(' '),
         }

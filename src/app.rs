@@ -255,7 +255,9 @@ impl App {
         let no_core = matches!(&l.args[..], [flag, core, ..] if flag == "-L" && !Path::new(core).exists());
         if g.source == Source::Rom && (no_core || matches!(l.target, LaunchTarget::Shell(_))) {
             let used = [library::wiiu::runs_on(&g.platform, &g.launch).to_owned()].into();
-            let offers = library::emulators::missing(&self.ctx.platforms, &used, &self.ctx.cfg, Path::is_file);
+            let file = match &l.target { LaunchTarget::Shell(s) => Some(s), _ => l.args.last() };
+            let platforms: Vec<_> = self.ctx.platforms.iter().map(|p| library::originals::players(p, Path::new(file.map_or("", |f| f)))).collect();
+            let offers = library::emulators::missing(&platforms, &used, &self.ctx.cfg, Path::is_file);
             if offers.iter().any(|o| o.get != library::emulators::Get::Nothing) { self.stack.push(Box::new(menus::emulators(offers))); return }
         }
         self.cancel.store(true, Relaxed);

@@ -86,7 +86,8 @@ Virtual Console games come in the same package. They are listed under their own 
 Cemu runs them, except Wii games, which need Dolphin.
 Turn on **Settings > Library & Data > Original games instead of Virtual Console** to take the ROM out of NES, SNES, N64, DS, GBA and TurboGrafx-16
 packages and play it in the emulator you use for that system. The ROMs go to `originals` in the data folder, and the packages are not changed.
-Famicom Disk, TurboGrafx CD and S-DD1 games stay in Cemu. Saves do not carry over. A game you renamed keeps the way it starts.
+Some DS packages hold a scrambled ROM. Chrysalis looks for the key in the package itself and in a `bios7.bin` beside melonDS. Without it, these
+games start in RetroArch's DeSmuME core, which can read them. Famicom Disk, TurboGrafx CD and S-DD1 games stay in Cemu. Saves do not carry over. A game you renamed keeps the way it starts.
 Updates and DLC are left out, because Cemu has to install them: **File > Install game title, update or DLC**.
 
 ## Recomps
