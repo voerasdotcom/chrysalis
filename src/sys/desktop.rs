@@ -60,6 +60,11 @@ mod win {
         bail!("The Windows taskbar did not appear")
     }
 
+    /// Blocking message box, for failures that leave no window to show a message in.
+    pub fn alert(text: &str) {
+        unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Chrysalis"), MB_OK | MB_ICONERROR | MB_SETFOREGROUND) };
+    }
+
     /// A second copy was started: show the running one instead. The new process was just launched by the
     /// user, so Windows lets it hand over the foreground.
     pub fn activate_existing() -> Result<()> {
@@ -194,6 +199,7 @@ mod other {
     /// Make sure explorer.exe and the taskbar are running and in front. The caller minimises or closes its window afterwards.
     pub fn ensure_shell() -> Result<()> { unsupported() }
     pub fn activate_existing() -> Result<()> { unsupported() }
+    pub fn alert(_text: &str) {}
     /// Bring our own window back after a game, without fighting overlays.
     pub fn restore_focus(_hwnd: isize) -> Result<()> { unsupported() }
     /// HKCU Run entry. Never replaces the Winlogon shell.

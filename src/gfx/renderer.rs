@@ -177,6 +177,7 @@ impl Renderer {
     pub fn headless(width: u32, height: u32) -> Result<Self> { Self::new(None, [width, height]) }
 
     fn new(window: Option<Arc<Window>>, size: [u32; 2]) -> Result<Self> {
+        let start = std::time::Instant::now();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: if cfg!(windows) { wgpu::Backends::DX12 } else { wgpu::Backends::VULKAN },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -197,7 +198,7 @@ impl Renderer {
         let (dev, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             memory_hints: wgpu::MemoryHints::MemoryUsage, ..Default::default()
         })).context("opening the graphics device")?;
-        log::info!("graphics: {}", adapter.get_info().name);
+        let device = start.elapsed();
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();
         dev.set_device_lost_callback(move |why, msg| {
@@ -205,12 +206,15 @@ impl Renderer {
             flag.store(true, Relaxed);
         });
         let flag = lost.clone();
+        let reported = std::sync::atomic::AtomicU32::new(0);
         dev.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
-            log::error!("graphics: {e}");
+            // A broken state fails again on every frame, which would fill the disk.
+            if reported.fetch_add(1, Relaxed) < 20 { log::error!("graphics: {e}") }
             // Starting over is the only way to give memory back in bulk.
             if matches!(e, wgpu::Error::OutOfMemory { .. }) { flag.store(true, Relaxed) }
         }));
 
+        let scope = dev.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader = dev.create_shader_module(wgpu::include_wgsl!("ui.wgsl"));
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
@@ -252,6 +256,8 @@ impl Renderer {
             multiview_mask: None, cache: None,
         });
         let pipes = Pipelines { quad: pipeline("vs", "fs", true), down: pipeline("vs_full", "fs_down", false), up: pipeline("vs_full", "fs_up", false) };
+        if let Some(e) = pollster::block_on(scope.pop()) { return Err(anyhow::Error::from(e).context("compiling the shaders")) }
+        log::info!("graphics: {}, device {device:.0?}, shaders {:.0?}", adapter.get_info().name, start.elapsed() - device);
 
         let text = Text::new(&dev);
         let globals = dev.create_buffer(&wgpu::BufferDescriptor {

@@ -131,7 +131,7 @@ struct App {
     db: Lane, heavy: Lane, os: Lane, status: Sender<StatusMsg>,
     awake: Arc<AtomicBool>, want_hw: Arc<AtomicBool>, cancel: Arc<AtomicBool>,
     pads: sys::pad::Repeater, start: Instant, last: Instant, last_input: f64, minute: i64,
-    toasts: Vec<Toast>, back: Backdrop, focused: bool, dirty: bool, busy: bool, touch: Option<(f64, f64)>, mouse: (f64, f64), autostart: bool, failures: u32,
+    toasts: Vec<Toast>, back: Backdrop, focused: bool, dirty: bool, busy: bool, touch: Option<(f64, f64)>, mouse: (f64, f64), autostart: bool, failures: u32, fatal: Option<anyhow::Error>,
 }
 
 impl App {
@@ -370,6 +370,7 @@ impl App {
                 match Renderer::for_window(w.clone()) { Ok(g) => self.gfx = Some(g), Err(e) => log::error!("renderer: {e:#}") }
             }
             if self.gfx.is_none() { self.failures += 1; self.dirty = true }
+            if self.failures >= 5 { self.fatal = Some(anyhow::anyhow!("The graphics stopped working and could not be restarted. Details are in chrysalis.log.")) }
         }
         self.busy = busy;
     }
@@ -419,7 +420,7 @@ impl ApplicationHandler<Ev> for App {
                 if !self.autostart { w.focus_window() }
                 log::info!("first frame after {:?}", self.start.elapsed());
             }
-            Err(e) => { log::error!("cannot start: {e:#}"); el.exit() }
+            Err(e) => { self.fatal = Some(e.context("Could not start the graphics")); el.exit() }
         }
     }
 
@@ -501,6 +502,7 @@ impl ApplicationHandler<Ev> for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.fatal.is_some() { return el.exit() }
         if !self.awake.load(Relaxed) { return el.set_control_flow(ControlFlow::Wait) }
         if self.focused { for a in self.pads.step(sys::pad::poll(), self.now()) { self.act(a) } }
         let (now, minute) = (self.now(), crate::db::now() / 60);
@@ -550,7 +552,7 @@ pub fn run() -> Result<()> {
         db: lane("db")?, heavy: lane("library")?, os: lane("system")?, status: tx, awake, want_hw, cancel: Arc::default(),
         pads: Default::default(), start, last: Instant::now(), last_input: 0., minute: 0, toasts: vec![],
         back: Backdrop { from: None, to: None, t: 1., want: None, since: 0. }, focused: false, dirty: true, busy: false, touch: None, mouse: (0., 0.),
-        autostart: std::env::args().any(|a| a == "--autostart"), failures: 0, paths,
+        autostart: std::env::args().any(|a| a == "--autostart"), failures: 0, fatal: None, paths,
     };
     app.load_theme();
     { let dir = app.paths.dir.clone(); app.os.run(move |_, out| { out.send(Ev::Secrets(present(&dir))); out.send(Ev::Riced(sys::rice::is_applied(&dir))) }) }
@@ -561,7 +563,7 @@ pub fn run() -> Result<()> {
     }
     el.run_app(&mut app)?;
     drop(lock);
-    Ok(())
+    app.fatal.take().map_or(Ok(()), Err)
 }
 
 fn init_log(dir: &Path) {
@@ -578,7 +580,7 @@ fn init_log(dir: &Path) {
     let p = dir.join("chrysalis.log");
     let _ = std::fs::rename(&p, dir.join("chrysalis.old.log"));
     if let Ok(f) = std::fs::File::create(p) && log::set_boxed_logger(Box::new(Log(std::sync::Mutex::new(f)))).is_ok() { log::set_max_level(log::LevelFilter::Info) }
-    std::panic::set_hook(Box::new(|i| log::error!("panic: {i}")));
+    std::panic::set_hook(Box::new(|i| { log::error!("panic: {i}"); sys::desktop::alert(&format!("Chrysalis has stopped because of a bug.\n\n{i}")) }));
 }
 
 #[cfg(test)]

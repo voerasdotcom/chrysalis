@@ -3,6 +3,7 @@ fn main() {
     if let Err(e) = chrysalis::app::run() {
         log::error!("{e:#}");
         eprintln!("{e:#}");
+        chrysalis::sys::desktop::alert(&format!("{e:#}"));
         std::process::exit(1);
     }
 }
