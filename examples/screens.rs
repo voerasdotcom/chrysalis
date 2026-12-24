@@ -119,6 +119,7 @@ fn main() {
     st.shot("quick", &mut c, &mut [home(), Box::new(chrome::QuickSettings::default())], &mv(Dir::Down, 1));
     st.shot("search", &mut c, &mut [home(), Box::new(menus::Search::new())], &[Action::Char('o'), Action::Char('n')]);
     for i in 0..6 { st.shot(&format!("settings_{i}"), &mut c, &mut [Box::new(settings::Settings::default())], &(0..i).flat_map(|_| [vec![Action::Move(Dir::Down, true); 12], vec![Action::A]].concat()).collect::<Vec<_>>()) }
+    st.shot("settings_library", &mut c, &mut [Box::new(settings::Settings::default())], &[vec![Action::Rb, Action::A], vec![Action::Move(Dir::Down, true); 40]].concat());
     st.shot("pod_log", &mut l, &mut [Box::new(pods::LogPod::default())], &[]);
     st.shot("pod_log_rank", &mut c, &mut [Box::new(pods::LogPod::default())], &[Action::Rb]);
     st.shot("pod_picnic", &mut c, &mut [Box::new(pods::PicnicPod::default())], &[]);

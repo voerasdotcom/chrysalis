@@ -201,9 +201,6 @@ impl Db {
         Ok(())
     }
     pub fn remove_watched_root(&self, id: i64) -> Result<()> { self.0.execute("DELETE FROM watched_roots WHERE id=?1", [id])?; Ok(()) }
-
-    /// Includes missing games.
-    pub fn has_source(&self, s: Source) -> Result<bool> { Ok(self.0.query_row("SELECT EXISTS (SELECT 1 FROM games WHERE source=?1)", [s.as_str()], |r| r.get(0))?) }
 }
 
 fn json_opt<T: serde::de::DeserializeOwned>(r: &Row, i: usize) -> rusqlite::Result<Option<T>> {

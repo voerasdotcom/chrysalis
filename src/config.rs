@@ -68,6 +68,8 @@ pub struct Config {
     pub led_theme_sync: bool,
     pub start_with_windows: bool,
     pub auto_update: bool,
+    /// A folder on Home for every new system, and for the first PC port.
+    pub auto_folders: bool,
     pub game_button: GameButton,
 }
 
@@ -88,7 +90,7 @@ impl Default for Config {
                 .map(String::from).to_vec(),
             emulators: Default::default(), players: Default::default(),
             scraper_order: ["steamgriddb", "screenscraper", "igdb", "howlongtobeat"].map(String::from).to_vec(),
-            scraper_art: vec![Grid, Hero, Logo, Icon], picnic_dirs: vec![], led_theme_sync: false, start_with_windows: false, auto_update: true, game_button: GameButton::View,
+            scraper_art: vec![Grid, Hero, Logo, Icon], picnic_dirs: vec![], led_theme_sync: false, start_with_windows: false, auto_update: true, auto_folders: true, game_button: GameButton::View,
         }
     }
 }

@@ -58,7 +58,10 @@ HowLongToBeat does not allow automated access, so time to beat comes from IGDB.
 
 **Menu > Import ROMs** takes one file or a whole folder. Chrysalis reads each file to find its system, shows the list, and moves the
 games into `<ROM folder>/<system>` once you press Import. Turn on **Keep the originals** to copy instead. It never replaces a file.
-Files it can't identify, such as arcade zips, wait for you to choose a system. A system's first game also gets a folder on Home.
+Files it can't identify, such as arcade zips, wait for you to choose a system.
+
+The first game of a system, and the first PC port, also add a folder to Home. Turn this off with **Settings > Library & Data > Automatic folders**.
+A folder you delete does not come back.
 
 ## Sort Downloads
 

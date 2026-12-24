@@ -224,10 +224,9 @@ impl App {
                 let roots = db.watched_roots()?;
                 let scan = library::scan_all(&cfg, &roots, &platforms, &mut |s| out.send(Ev::Busy(Some((s.into(), None)))));
                 errors.extend(scan.errors);
-                let had_ports = db.has_source(Source::Port)?;
+                let had = kinds(db)?;
                 db.upsert_scan(&scan.found, &scan.scanned, &scan.under)?;
-                // Only on the first port ever found, so a deleted folder does not come back.
-                if !had_ports && db.has_source(Source::Port)? { db.add_folder("Ports & Recomps", "dawn", None, Some(&SmartRule::Source(Source::Port)))?; }
+                if cfg.auto_folders { new_folders(db, &platforms, &had)? }
                 Ok(())
             })();
             out.report("Scan failed", r);
@@ -594,23 +593,39 @@ fn install_emulators(out: &Out, offers: &[library::emulators::Offer], retroarch:
     Ok(())
 }
 
+/// Smart folders that the library could fill: one per system with ROMs, and one for ports. Missing games count too.
+fn kinds(db: &Db) -> Result<Vec<SmartRule>> {
+    let mut out = vec![];
+    for g in db.games()? {
+        let rule = match g.source { Source::Rom => SmartRule::Platform(g.platform), Source::Port => SmartRule::Source(Source::Port), _ => continue };
+        if !out.contains(&rule) { out.push(rule) }
+    }
+    Ok(out)
+}
+
+/// Only for what was not in the library before (`had`), so a deleted folder does not come back.
+fn new_folders(db: &Db, platforms: &[library::platforms::Platform], had: &[SmartRule]) -> Result<()> {
+    let folders = db.folders()?;
+    for rule in kinds(db)?.into_iter().filter(|r| !had.contains(r) && !folders.iter().any(|f| f.rule.as_ref() == Some(r))) {
+        let (name, color) = match &rule {
+            SmartRule::Platform(id) => { let Some(p) = platforms.iter().find(|p| p.id == *id) else { continue }; (p.name.as_str(), p.color.as_str()) }
+            _ => ("Ports & Recomps", "dawn"),
+        };
+        db.add_folder(name, color, None, Some(&rule))?;
+    }
+    Ok(())
+}
+
 fn import_roms(db: &mut Db, out: &Out, items: &[library::import::Item], root: &Path, keep: bool, platforms: &[library::platforms::Platform]) -> Result<()> {
     watch(db, root, ScanMode::RomPlatform)?;
-    let had: std::collections::HashSet<String> = db.games()?.into_iter().map(|g| g.platform).collect();
-    let folders = db.folders()?;
-    let (mut done, mut errors, mut systems) = (0, vec![], std::collections::BTreeSet::new());
+    let (mut done, mut errors) = (0, vec![]);
     for (i, item) in items.iter().enumerate() {
         out.send(Ev::Busy(Some((format!("Importing {}", item.title), Some(i as f32 / items.len() as f32)))));
         let Some(p) = platforms.iter().find(|p| Some(&p.id) == item.system.as_ref()) else { continue };
         match library::import::import(item, root, p, keep) {
-            Ok(()) => { done += 1; systems.insert(&p.id); }
+            Ok(()) => done += 1,
             Err(e) => { log::error!("import {}: {e:#}", item.main.display()); errors.push(format!("{}: {e}", item.title)) }
         }
-    }
-    // Only with a system's first game, so a deleted folder does not come back.
-    for p in platforms.iter().filter(|p| systems.contains(&p.id) && !had.contains(&p.id)) {
-        let rule = SmartRule::Platform(p.id.clone());
-        if !folders.iter().any(|f| f.rule.as_ref() == Some(&rule)) { db.add_folder(&p.name, &p.color, None, Some(&rule))?; }
     }
     if done > 0 { out.send(Ev::Toast(format!("Imported {done} {}", if done == 1 { "game" } else { "games" }), false)) }
     out.toast_errors(errors);
@@ -850,6 +865,28 @@ fn init_log(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_new_systems_get_a_folder() {
+        let mut db = Db::memory().unwrap();
+        let platforms = library::platforms::load(Path::new("/nonexistent")).0;
+        let mut scan = |found: &[(Source, &str)]| {
+            let found: Vec<Found> = found.iter().map(|(source, platform)| Found { source: *source, source_key: format!("/r/{platform}"), title: "T".into(), platform: (*platform).into(),
+                install_dir: None, launch: LaunchSpec { target: LaunchTarget::Exe("x".into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None } }).collect();
+            let had = kinds(&db).unwrap();
+            db.upsert_scan(&found, &[Source::Rom, Source::Port], &["/r".into()]).unwrap();
+            new_folders(&db, &platforms, &had).unwrap();
+            let folders = db.folders().unwrap();
+            if let Some(f) = folders.iter().find(|f| f.name == "Nintendo 64") { db.delete_folder(f.id).unwrap() }
+            folders.into_iter().map(|f| f.name).collect::<Vec<_>>()
+        };
+        let (n64, nds, port, pc) = ((Source::Rom, "n64"), (Source::Rom, "nds"), (Source::Port, "windows"), (Source::Local, "pc"));
+        assert_eq!(scan(&[n64, pc]), ["Nintendo 64"]);
+        assert!(scan(&[]).is_empty(), "the deleted folder stays away while its games are missing");
+        assert_eq!(scan(&[n64, nds, port]).len(), 2, "and when they return");
+        assert_eq!(scan(&[n64, nds, port]).len(), 2);
+    }
+
     #[test]
     fn backdrop_waits_for_focus_then_lands_on_the_newest() {
         let mut b = Backdrop { from: None, to: None, t: 1., want: None, since: 0. };
