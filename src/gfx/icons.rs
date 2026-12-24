@@ -1,4 +1,4 @@
-//! Original icon set, drawn as signed distance fields in the shader. Order is the shader's icon index.
+//! Original icon set. The shapes are in art.rs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum Icon {
