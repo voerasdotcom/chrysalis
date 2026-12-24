@@ -25,14 +25,16 @@ impl Client {
         if game.source != Source::Rom { return Ok(Hit::default()) }
         let Some(system) = platforms.iter().find(|p| p.id == game.platform).and_then(|p| p.screenscraper) else { return Ok(Hit::default()) };
         let path = Path::new(&game.source_key);
-        let Some(rom) = path.file_name().and_then(|n| n.to_str()) else { return Ok(Hit::default()) };
+        // The program of a Wii U package has a name and contents that no ROM list knows.
+        let package = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpx"));
+        let Some(rom) = (if package { Some(game.title.as_str()) } else { path.file_name().and_then(|n| n.to_str()) }) else { return Ok(Hit::default()) };
         let system = system.to_string();
         let mut query = vec![
             ("devid", self.dev.0.as_str()), ("devpassword", &self.dev.1), ("softname", &self.softname),
             ("ssid", &self.user.0), ("sspassword", &self.user.1), ("output", "json"),
             ("systemeid", &system), ("romtype", "rom"), ("romnom", rom),
         ];
-        let sum = crc32(path, cancel).map(|(crc, len)| (format!("{crc:08X}"), len.to_string()));
+        let sum = crc32(path, cancel).filter(|_| !package).map(|(crc, len)| (format!("{crc:08X}"), len.to_string()));
         if let Some((crc, len)) = &sum { query.extend([("crc", crc.as_str()), ("romtaille", len.as_str())]) }
         let _turn = self.one_at_a_time.lock().map_err(|_| Fail::soft("internal error"))?;
         let reply = http::send(cancel, 8 << 20, || http::agent().get(API).query_pairs(query.iter().copied()).call())?;

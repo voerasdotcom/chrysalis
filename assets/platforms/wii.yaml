@@ -8,6 +8,6 @@ players:
   - name: Dolphin
     exe: dolphin
     args: ["-b", "-e", "{file.path}"]
-    files: [iso, rvz, wbfs, wia, gcz, ciso, wad, dol, elf, m3u]
+    files: [iso, rvz, wbfs, wia, gcz, ciso, wad, dol, elf, m3u, nfs]
   - retroarch: dolphin
     files: [iso, rvz, wbfs, wia, gcz, ciso, wad, dol, elf, m3u]

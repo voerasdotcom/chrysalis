@@ -204,7 +204,8 @@ fn listed_discs(list: &Path, text: &str) -> Vec<String> {
 pub(super) fn accepts(p: &Platform, file: &Path) -> bool {
     let name = file.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let ends = |ext: &str| name.ends_with(&format!(".{}", ext.to_lowercase()));
-    if p.ignore.iter().any(|e| ends(e)) { return false }
+    // Wii discs in a Wii U package only work inside that package, which `wiiu` finds.
+    if p.ignore.iter().any(|e| ends(e)) || ends("nfs") { return false }
     // PS3 disc folders are full of .bin files; only the boot program is the game.
     if p.id == "ps3" && ends("bin") { return name == "eboot.bin" }
     let mut wanted = p.players.iter().flat_map(|x| &x.files).peekable();
@@ -214,7 +215,7 @@ pub(super) fn accepts(p: &Platform, file: &Path) -> bool {
         "sav", "srm", "state", "exe", "bat", "cmd", "com", "lnk", "url", "ps1", "vbs", "js", "msi", "scr", "dll", "reg"].iter().any(|e| ends(e))
 }
 
-fn roms_in(dir: &Path, p: &Platform, skip: &[String], cfg: &Config, out: &mut Vec<Found>) -> Result<()> {
+fn roms_in(dir: &Path, p: &Platform, platforms: &[Platform], skip: &[String], cfg: &Config, out: &mut Vec<Found>) -> Result<()> {
     let (entries, cut) = walk(dir, DEPTH, ROOT_ENTRIES)?;
     ensure!(!cut, "too many files in {}", dir.display());
     let hidden: HashSet<String> = entries.iter()
@@ -222,11 +223,13 @@ fn roms_in(dir: &Path, p: &Platform, skip: &[String], cfg: &Config, out: &mut Ve
         .flat_map(|e| listed_discs(&e.path, &read_text(&e.path, 64 << 10).unwrap_or_default()))
         .collect();
     for e in entries {
-        if e.is_dir || is_noise(&e.name, skip) || !accepts(p, &e.path) || hidden.contains(&norm(&e.path)) { continue }
+        if e.is_dir || is_noise(&e.name, skip) { continue }
+        // These say what they are, whatever folder they are in.
         if let Some(t) = wiiu::of(&e.path) {
-            if t.rpx == e.path && t.extra.is_none() { out.push(rom(&e.path, t.name, p, cfg)) }
+            if t.rpx == e.path { out.extend(packaged(t, platforms, cfg)) }
             continue;
         }
+        if !accepts(p, &e.path) || hidden.contains(&norm(&e.path)) { continue }
         let boot = p.id == "ps3" && e.name.eq_ignore_ascii_case("EBOOT.BIN");
         // Disc folders are named after the game: Name/PS3_GAME/USRDIR/EBOOT.BIN
         let named = if boot {
@@ -235,6 +238,16 @@ fn roms_in(dir: &Path, p: &Platform, skip: &[String], cfg: &Config, out: &mut Ve
         out.push(rom(&e.path, clean_title(&named.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), true), p, cfg));
     }
     Ok(())
+}
+
+/// Updates and DLC are not games.
+fn packaged(t: wiiu::Title, platforms: &[Platform], cfg: &Config) -> Option<Found> {
+    if t.extra.is_some() { return None }
+    let runner = by_folder(platforms, wiiu::runs_on(t.system, &t.rpx))?;
+    let mut found = rom(&t.start, t.name, runner, cfg);
+    found.source_key = t.rpx.to_string_lossy().into_owned();
+    found.platform = by_folder(platforms, t.system)?.id.clone();
+    Some(found)
 }
 
 fn rom(path: &Path, title: String, p: &Platform, cfg: &Config) -> Found {
@@ -247,7 +260,7 @@ fn rom(path: &Path, title: String, p: &Platform, cfg: &Config) -> Found {
 /// Unpacked Wii U games say what they are, so they count wherever they lie: `dir` itself or up to `levels` folders below it.
 fn wiiu_in(dir: &Path, levels: u32, platforms: &[Platform], cfg: &Config, out: &mut Vec<Found>) {
     if let Some(t) = wiiu::read(dir) {
-        if let Some(p) = by_folder(platforms, "wiiu").filter(|_| t.extra.is_none()) { out.push(rom(&t.rpx, t.name, p, cfg)) }
+        out.extend(packaged(t, platforms, cfg));
     } else if levels > 0 && let Ok((entries, _)) = walk(dir, 0, ROOT_ENTRIES) {
         for e in entries.iter().filter(|e| e.is_dir) { wiiu_in(&e.path, levels - 1, platforms, cfg, out) }
     }
@@ -262,13 +275,13 @@ fn roms(root: &WatchedRoot, skip: &[String], platforms: &[Platform], cfg: &Confi
     let mut out = vec![];
     if let Some(id) = &root.rule.platform {
         let Some(p) = by_folder(platforms, id) else { bail!("unknown platform {id}") };
-        roms_in(&root.path, p, skip, cfg, &mut out)?;
+        roms_in(&root.path, p, platforms, skip, cfg, &mut out)?;
     } else {
         let (entries, cut) = walk(&root.path, 0, ROOT_ENTRIES)?;
         ensure!(!cut, "too many items in {}", root.path.display());
         for e in entries.iter().filter(|e| e.is_dir) {
             // An error here fails the root, so games are not marked missing over an unreadable folder.
-            if let Some(p) = by_folder(platforms, &e.name) { roms_in(&e.path, p, skip, cfg, &mut out)? }
+            if let Some(p) = by_folder(platforms, &e.name) { roms_in(&e.path, p, platforms, skip, cfg, &mut out)? }
             else { wiiu_in(&e.path, 1, platforms, cfg, &mut out) }
         }
         // The game folder itself was added.
@@ -335,6 +348,36 @@ mod tests {
         let mut fixed = root(&t.path().join("roms"), ScanMode::RomPlatform);
         fixed.rule.platform = Some("wiiu".into());
         assert_eq!(titles(&fixed), ["The Legend of Zelda & Link"]);
+    }
+
+    #[test]
+    fn virtual_console_games_keep_their_system() {
+        let t = tempfile::tempdir().unwrap();
+        for (name, rpx, files) in [
+            ("N64", "VESSEL.rpx", &["content/rom/Unmfe0.443", "content/config/Unmfe0.443.ini"][..]), ("DS", "hachihachi_ntr.rpx", &["content/0010/rom.zip"]),
+            ("GBA", "m2engage.rpx", &["content/alldata.psb.m"]), ("PCE", "pce.rpx", &["content/pceemu/pce.pkg"]), ("NES", "WUP-FAME.rpx", &["content/x.txt"]),
+            ("SNES", "WUP-JBBE.rpx", &["content/x.txt"]), ("Wii", "frisbiiU.rpx", &["content/hif_000000.nfs", "content/hif_000001.nfs", "code/htk.bin"]),
+            ("WiiU", "Game.rpx", &["content/rom/level.bin"]),
+        ] {
+            put(t.path(), &format!("all/{name}/code/{rpx}"), 1);
+            for f in files { put(t.path(), &format!("all/{name}/{f}"), 1) }
+        }
+        let (all, _) = platforms::load(Path::new("/nonexistent"));
+        let mut cfg = Config::default();
+        for e in ["cemu", "dolphin", "retroarch"] { cfg.emulators.insert(e.into(), format!("/{e}.exe").into()); }
+        let want = [("DS", "nds"), ("GBA", "gba"), ("N64", "n64"), ("NES", "nes"), ("PCE", "tg16"), ("SNES", "snes"), ("Wii", "wii"), ("WiiU", "wiiu")];
+        // A system folder must not change the answer.
+        for dir in ["all", "wiiu", "n64"] {
+            if dir != "all" { std::fs::rename(t.path().join(if dir == "n64" { "wiiu" } else { "all" }), t.path().join(dir)).unwrap() }
+            let mut got = scan(&root(t.path(), ScanMode::RomPlatform), &cfg.noise, &all, &cfg).unwrap();
+            got.sort_by(|a, b| a.title.cmp(&b.title));
+            assert_eq!(got.iter().map(|f| (f.title.as_str(), f.platform.as_str())).collect::<Vec<_>>(), want, "{dir}");
+            for f in &got {
+                let (exe, file) = if f.platform == "wii" { ("dolphin", "hif_000000.nfs") } else { ("cemu", ".rpx") };
+                assert_eq!(f.launch.target, LaunchTarget::Exe(format!("/{exe}.exe").into()), "{}", f.title);
+                assert!(f.launch.args.last().unwrap().ends_with(file) && f.source_key.ends_with(".rpx"), "{f:?}");
+            }
+        }
     }
 
     #[test]

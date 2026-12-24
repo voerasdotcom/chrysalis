@@ -58,7 +58,7 @@ impl Db {
                  ON CONFLICT (source, source_key) DO UPDATE SET missing = 0, install_dir = excluded.install_dir,
                    title      = CASE user_edited WHEN 1 THEN title      ELSE excluded.title END,
                    sort_title = CASE user_edited WHEN 1 THEN sort_title ELSE excluded.sort_title END,
-                   platform   = CASE user_edited WHEN 1 THEN platform   ELSE excluded.platform END,
+                   platform   = excluded.platform, -- users cannot edit it
                    launch     = CASE user_edited WHEN 1 THEN launch     ELSE excluded.launch END")?;
             for f in found {
                 up.execute(params![f.source.as_str(), f.source_key, f.title, sort_title(&f.title), f.platform,

@@ -18,7 +18,7 @@ pub mod shots;
 pub mod smart;
 pub mod steam;
 pub mod watched;
-mod wiiu;
+pub mod wiiu;
 pub mod xbox;
 
 #[derive(Default, Debug)]

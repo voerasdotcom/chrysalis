@@ -12,11 +12,12 @@ fn is_rom_root(r: &WatchedRoot) -> bool { r.rule.mode == ScanMode::RomPlatform &
 
 pub(super) fn rom_row(i: &Item, ctx: &Ctx) -> Row {
     let system = i.system.as_ref().and_then(|s| ctx.platforms.iter().find(|p| &p.id == s));
+    let runner = i.system.as_ref().and_then(|s| ctx.platforms.iter().find(|p| p.id == crate::library::wiiu::runs_on(s, &i.main)));
     let file = i.main.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     let detail = match (&i.problem, system) {
         (Some(p), _) => p.clone(),
         (_, None) => format!("{file}  ·  Skipped until you choose a system"),
-        (_, Some(p)) if !p.players.iter().any(|x| ctx.cfg.emulators.contains_key(&x.emulator)) => format!("{file}  ·  No emulator set up yet"),
+        _ if !runner.is_some_and(|p| p.players.iter().any(|x| ctx.cfg.emulators.contains_key(&x.emulator))) => format!("{file}  ·  No emulator set up yet"),
         _ if i.unpack => format!("{file}  ·  Unpacked, and the archive stays where it is"),
         _ => file,
     };

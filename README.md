@@ -78,6 +78,8 @@ Chrysalis does not provide BIOS files, firmware or decryption keys. Those have t
 ## Unpacked Wii U games
 
 A folder with `code`, `content` and `meta` counts as one game, wherever it lies in a watched folder. The name comes from `meta.xml`.
+Virtual Console games come in the same package. They are listed under their own system (NES, SNES, N64, DS, GBA, TurboGrafx-16 or Wii).
+Cemu runs them, except Wii games, which need Dolphin.
 Updates and DLC are left out, because Cemu has to install them: **File > Install game title, update or DLC**.
 
 ## Recomps

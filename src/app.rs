@@ -248,7 +248,7 @@ impl App {
         let l = &g.launch;
         let no_core = matches!(&l.args[..], [flag, core, ..] if flag == "-L" && !Path::new(core).exists());
         if g.source == Source::Rom && (no_core || matches!(l.target, LaunchTarget::Shell(_))) {
-            let used = [g.platform.clone()].into();
+            let used = [library::wiiu::runs_on(&g.platform, Path::new(&g.source_key)).to_owned()].into();
             let offers = library::emulators::missing(&self.ctx.platforms, &used, &self.ctx.cfg, Path::is_file);
             if offers.iter().any(|o| o.get != library::emulators::Get::Nothing) { self.stack.push(Box::new(menus::emulators(offers))); return }
         }
@@ -363,7 +363,7 @@ impl App {
                     look_for_bloat(out, &dir);
                 }) }
                 AppCmd::MissingEmulators => {
-                    let used = self.ctx.games.iter().filter(|g| g.source == Source::Rom && !g.missing).map(|g| g.platform.clone()).collect();
+                    let used = self.ctx.games.iter().filter(|g| g.source == Source::Rom && !g.missing).map(|g| library::wiiu::runs_on(&g.platform, Path::new(&g.source_key)).to_owned()).collect();
                     let (platforms, cfg) = (self.ctx.platforms.clone(), self.ctx.cfg.clone());
                     self.os.run(move |_, out| out.send(Ev::MissingEmulators(library::emulators::missing(&platforms, &used, &cfg, Path::is_file))));
                 }

@@ -1,11 +1,16 @@
 //! Unpacked Wii U games: a folder with `code` (the program), `content` and `meta`.
+//! Virtual Console games come in the same package, but belong to the system they were made for.
 use super::{read_text, watched::{clean_title, extension}, xbox::{element, unescape}};
 use std::path::{Path, PathBuf};
 
 pub struct Title {
     pub dir: PathBuf,
-    /// The program Cemu starts.
+    /// The Wii U program. Stands for the game in the library.
     pub rpx: PathBuf,
+    /// Platform id of the system the game was made for.
+    pub system: &'static str,
+    /// What the emulator opens.
+    pub start: PathBuf,
     pub name: String,
     /// "update" or "DLC": nothing to play by itself.
     pub extra: Option<&'static str>,
@@ -16,6 +21,26 @@ fn text(xml: &str, tag: &str) -> Option<String> {
     let s = unescape(rest.split('<').next()?).split_whitespace().collect::<Vec<_>>().join(" ");
     (!s.is_empty()).then_some(s)
 }
+
+/// Dolphin finds the rest of the disc and its key from this name.
+const WII_DISC: &str = "hif_000000.nfs";
+
+/// The original system, from where Nintendo's emulator for it keeps the game.
+fn system(content: &Path, rpx: &Path) -> &'static str {
+    let has = |p: &str| content.join(p).exists();
+    if has(WII_DISC) { return "wii" }
+    if has("alldata.psb.m") { return "gba" }
+    if has("pceemu/pce.pkg") { return "tg16" }
+    if has("rom") && (has("config") || has("FrameLayout.arc")) { return "n64" }
+    // Usually content/0010/rom.zip.
+    if std::fs::read_dir(content).into_iter().flatten().flatten().any(|e| e.path().join("rom.zip").is_file()) { return "nds" }
+    // NES and SNES games are inside the program, which has the product code as its name: WUP-FAME, WUP-JBBE.
+    let name = rpx.file_stem().map(|n| n.to_string_lossy().to_uppercase()).unwrap_or_default();
+    match name.strip_prefix("WUP-").filter(|c| c.len() == 4).and_then(|c| c.chars().next()) { Some('F') => "nes", Some('J') => "snes", _ => "wiiu" }
+}
+
+/// The platform whose emulators start `file`, a game of `platform`. Cemu runs all of these packages except Wii discs.
+pub fn runs_on<'a>(platform: &'a str, file: &Path) -> &'a str { if extension(file) == "rpx" && platform != "wii" { "wiiu" } else { platform } }
 
 pub fn read(dir: &Path) -> Option<Title> {
     let code = dir.join("code");
@@ -31,7 +56,10 @@ pub fn read(dir: &Path) -> Option<Title> {
     let name = ["longname_en", "shortname_en", "longname_ja"].iter().find_map(|t| text(&meta, t)).unwrap_or_else(|| clean_title(&folder, true));
     let id = text(&meta, "title_id").unwrap_or_default().to_lowercase();
     let extra = if id.starts_with("0005000e") { Some("update") } else if id.starts_with("0005000c") { Some("DLC") } else { None };
-    Some(Title { dir: dir.into(), rpx, name, extra })
+    let content = dir.join("content");
+    let system = system(&content, &rpx);
+    let start = if system == "wii" { content.join(WII_DISC) } else { rpx.clone() };
+    Some(Title { dir: dir.into(), rpx, system, start, name, extra })
 }
 
 /// The game a file in a `code` folder belongs to.

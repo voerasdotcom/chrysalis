@@ -276,7 +276,7 @@ pub(super) fn plan_files(mut files: Vec<PathBuf>, platforms: &[Platform], known:
         if known.contains(&norm(&f)) { out.known += 1; continue }
         if let Some(t) = wiiu::of(&f) {
             // The whole folder is the game, so one item stands for it.
-            if t.rpx == f { out.items.push(Item { main: f, title: t.name, system: Some("wiiu".into()), choices: vec!["wiiu".into()], unpack: false,
+            if t.rpx == f { out.items.push(Item { main: f, title: t.name, system: Some(t.system.into()), choices: vec![t.system.into()], unpack: false,
                 problem: t.extra.map(|x| format!("This is {}. Install it in Cemu: File > Install game title, update or DLC", if x == "DLC" { "DLC" } else { "an update" })) }) }
             continue;
         }
