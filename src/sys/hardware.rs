@@ -9,7 +9,7 @@ use anyhow::{Result, bail, ensure};
 use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Model { RogAlly, RogAllyX, LegionGo, MsiClaw, #[default] Unknown }
+pub enum Model { RogAlly, RogAllyX, XboxAlly, XboxAllyX, LegionGo, MsiClaw, #[default] Unknown }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Profile { Silent, Performance, Turbo, Custom }
@@ -73,13 +73,15 @@ pub enum Applied { Now, NeedsReboot }
 
 const HANDHELD_COMPANION: &str = "HandheldCompanion.exe";
 
-/// Exact SMBIOS strings. Boards: Handheld Companion IDevice.cs; RC71 and RC72 also in the kernel's asus-armoury.h.
+/// Exact SMBIOS strings. Boards: Handheld Companion IDevice.cs; RC71, RC72 and RC73XA also in the kernel's asus-armoury.h.
 fn identify(b: &os::Board) -> (Model, String) {
     let is = |text: &str, wanted: &str| text.eq_ignore_ascii_case(wanted);
     let known = if is(&b.maker, "ASUSTeK COMPUTER INC.") {
         match b.board.as_str() {
             "RC71L" => Some((Model::RogAlly, "ROG Ally")),
             "RC72LA" => Some((Model::RogAllyX, "ROG Ally X")),
+            "RC73YA" => Some((Model::XboxAlly, "ROG Xbox Ally")),
+            "RC73XA" => Some((Model::XboxAllyX, "ROG Xbox Ally X")),
             _ => None,
         }
     } else if is(&b.maker, "LENOVO") {
@@ -209,10 +211,12 @@ mod tests {
         };
         assert_eq!(id("ASUSTeK COMPUTER INC.", "RC71L", "ROG Ally RC71L_RC71L"), (Model::RogAlly, "ROG Ally".into()));
         assert_eq!(id("ASUSTeK COMPUTER INC.", "RC72LA", "").0, Model::RogAllyX);
+        assert_eq!(id("ASUSTeK COMPUTER INC.", "RC73YA", ""), (Model::XboxAlly, "ROG Xbox Ally".into()));
+        assert_eq!(id("ASUSTeK COMPUTER INC.", "RC73XA", "").0, Model::XboxAllyX);
         assert_eq!(id("LENOVO", "LNVNB161216", "83E1").0, Model::LegionGo);
         assert_eq!(id("Micro-Star International Co., Ltd.", "MS-1T41", "Claw A1M").0, Model::MsiClaw);
         for (maker, board, product) in [
-            ("ASUSTeK COMPUTER INC.", "RC73XA", "ROG Xbox Ally X"), ("ASUSTeK COMPUTER INC.", "RC71L2", "x"),
+            ("ASUSTeK COMPUTER INC.", "RC74XA", "ROG Xbox Ally X20"), ("ASUSTeK COMPUTER INC.", "RC71L2", "x"),
             ("ASUSTeK COMPUTER INC.", "GA403", "ROG Ally RC71L"), ("Other", "RC71L", "x"), ("", "", ""),
         ] {
             assert_eq!(id(maker, board, product), (Model::Unknown, product.into()));

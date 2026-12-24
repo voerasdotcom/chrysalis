@@ -7,11 +7,11 @@ use anyhow::{Result, bail};
 pub const AURA: u8 = 0x5D; // kernel hid-asus.c FEATURE_KBD_LED_REPORT_ID1, G-Helper AURA_ID
 pub const INPUT: u8 = 0x5A; // kernel hid-asus.c FEATURE_KBD_REPORT_ID, G-Helper INPUT_ID
 
-/// kernel hid-ids.h ROG_NKEY_ALLY and ROG_NKEY_ALLY_X
+/// kernel hid-ids.h ROG_NKEY_ALLY and ROG_NKEY_ALLY_X. The Xbox models use the Ally X controller (hhd rog_ally/base.py).
 pub fn product_id(model: Model) -> Option<u16> {
     match model {
         Model::RogAlly => Some(0x1ABE),
-        Model::RogAllyX => Some(0x1B4C),
+        Model::RogAllyX | Model::XboxAlly | Model::XboxAllyX => Some(0x1B4C),
         _ => None,
     }
 }

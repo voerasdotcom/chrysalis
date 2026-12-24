@@ -24,11 +24,16 @@ const UMA: u32 = 0x0006_00C1; // kernel APU_MEM, G-Helper APU_MEM
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits { pub sustained: (u8, u8), pub slow: (u8, u8), pub fast: (u8, u8) }
 
-/// kernel asus-armoury.h, entries RC71 and RC72, which are identical. G-Helper allows 5..=50 W; the kernel range is narrower.
+/// kernel asus-armoury.h, entries RC71 and RC72, which are identical, and RC73XA. The kernel has none for the
+/// RC73YA, so that one keeps to AMD's rating for its Ryzen Z2 A chip (cTDP 6-20 W), boost included.
+/// G-Helper allows 5..=50 W; the kernel range is narrower.
 pub fn limits(model: Model, on_ac: bool) -> Option<Limits> {
     match (model, on_ac) {
         (Model::RogAlly | Model::RogAllyX, true) => Some(Limits { sustained: (7, 30), slow: (15, 43), fast: (15, 53) }),
         (Model::RogAlly | Model::RogAllyX, false) => Some(Limits { sustained: (7, 25), slow: (15, 30), fast: (15, 35) }),
+        (Model::XboxAllyX, true) => Some(Limits { sustained: (7, 35), slow: (14, 45), fast: (19, 55) }),
+        (Model::XboxAllyX, false) => Some(Limits { sustained: (7, 35), slow: (13, 45), fast: (19, 55) }),
+        (Model::XboxAlly, _) => Some(Limits { sustained: (6, 20), slow: (6, 20), fast: (6, 20) }),
         _ => None,
     }
 }
