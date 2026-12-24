@@ -13,6 +13,7 @@ pub mod import;
 pub mod epic;
 pub mod gog;
 pub mod noise;
+pub mod mii;
 pub mod platforms;
 pub mod ports;
 pub mod recomp;

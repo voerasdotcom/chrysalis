@@ -296,6 +296,8 @@ impl App {
         self.cancel.store(true, Relaxed);
         self.ctx.playing = Some(id);
         let hint = GameButton::ALL.iter().find(|b| b.0 == self.ctx.cfg.game_button).filter(|b| b.0.mask() != 0).map(|b| format!(". {} to pause or close it", b.1));
+        let no_faces = g.title.to_lowercase().contains("tomodachi") && library::mii::ready(&g) == Some(false);
+        let hint = if no_faces { Some(". For missing Mii faces, see its Options".into()) } else { hint };
         self.toast(format!("Starting {}{}", g.title, hint.unwrap_or_default()), false);
         let (out, path, track) = (self.out.clone(), self.paths.db(), self.ctx.cfg.playtime_tracking);
         let (button, awake) = (self.menu_button.clone(), self.awake.clone());
@@ -414,6 +416,10 @@ impl App {
                     self.heavy.run(move |_, out| { out.report("Can't install emulators", install_emulators(out, &offers, retroarch.as_deref())); });
                     self.rescan();
                 }
+                AppCmd::MiiFaces(id) => match self.ctx.game(id).and_then(library::mii::ready) {
+                    Some(false) => self.stack.push(Box::new(menus::mii_faces())),
+                    _ => self.toast("Azahar has the Mii faces already".into(), false),
+                },
                 AppCmd::Achievements(id) => self.load_achievements(id),
                 AppCmd::FindRecomp(id) => if let Some(g) = self.ctx.game(id).cloned() {
                     self.toast(format!("Looking for a recomp of {}", g.title), false);

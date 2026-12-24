@@ -88,6 +88,11 @@ PPSSPP, Cemu, xemu, Xenia Canary, melonDS, Azahar, Vita3K and RetroArch with the
 site does not allow automatic downloads. Switch emulators are not offered; choose yours under **Emulators**.
 Chrysalis does not provide BIOS files, firmware or decryption keys. Those have to come from your own console.
 
+## Crossed-out Mii faces
+
+Tomodachi Life and other 3DS games draw Mii faces with a system file that Azahar can't include. **Missing Mii faces** in the options of a 3DS game checks for
+it and lists the steps. The file has to come from your own 3DS, through the [Azahar Artic Setup Tool](https://github.com/azahar-emu/ArticSetupTool).
+
 ## Unpacked Wii U games
 
 A folder with `code`, `content` and `meta` counts as one game, wherever it lies in a watched folder. The name comes from `meta.xml`.

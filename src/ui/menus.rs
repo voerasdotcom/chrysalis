@@ -277,6 +277,13 @@ fn shared(m: &mut Menu, ids: Vec<GameId>, folder: Option<i64>) {
     m.cmd(Icon::Lock, "Hide", AppCmd::SetHidden(ids, true));
 }
 
+/// What the user can do about crossed-out Mii faces.
+pub fn mii_faces() -> Confirm {
+    Confirm::new("Mii faces are missing", ["The faces come from a system file of the 3DS that Azahar can't include.", "It has to be copied from your own 3DS, running Luma3DS 13.3.1 or newer:", "",
+        "1. Install the Azahar Artic Setup Tool on your 3DS and start it there.", "2. In Azahar, choose File, then Set Up System Files.", "3. Type in the address that the 3DS shows. Both need the same Wi-Fi.", "",
+        "This also copies data that identifies your console. Never share your", "Azahar folder, and don't go online with both at the same time."].map(String::from).to_vec(), "Open the tool's page", AppCmd::OpenUri(crate::library::mii::TOOL.into()))
+}
+
 pub fn game(id: GameId, folder: Option<i64>, ctx: &Ctx) -> Menu {
     let Some(g) = ctx.game(id).cloned() else { return Menu::new("Options") };
     let mut m = Menu::new("Options");
@@ -284,6 +291,7 @@ pub fn game(id: GameId, folder: Option<i64>, ctx: &Ctx) -> Menu {
     shared(&mut m, vec![id], folder);
     if g.hidden { m.acts.pop(); m.rows.pop(); m.cmd(Icon::Lock, "Show again", AppCmd::SetHidden(vec![id], false)) }
     m.cmd(Icon::Chip, "Search for a recomp", AppCmd::FindRecomp(id));
+    if crate::library::mii::concerns(&g) { m.cmd(Icon::Warning, "Missing Mii faces", AppCmd::MiiFaces(id)) }
     let edit = |g: &Game, f: fn(&mut Game, String)| { let g = g.clone(); move |s: String, ctx: &mut Ctx| { let mut g = g.clone(); f(&mut g, s); ctx.send(AppCmd::EditGame { id: g.id, title: g.title, launch: g.launch }) } };
     let (e, t) = (edit(&g, |g, s| if !s.trim().is_empty() { g.title = s.trim().into() }), g.title.clone());
     m.add(Icon::Edit, "Rename", move |_| Nav::Replace(Box::new(Prompt::new("Title", &t, e.clone()))));

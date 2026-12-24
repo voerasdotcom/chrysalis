@@ -57,6 +57,8 @@ pub enum AppCmd {
     /// Look for native ports of a game by title; opens the project, or a menu when there are several.
     /// The answer arrives in `Ctx::achievements`.
     Achievements(GameId),
+    /// Look whether the emulator can draw Mii faces, and explain the fix if not.
+    MiiFaces(GameId),
     FindRecomp(GameId), InstallRecomp(Box<Project>, GameId),
     GameMenu, ResumeGame, CloseGame { force: bool },
     OptimizeScan, Optimize(sys::optimize::Choice),

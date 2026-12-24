@@ -126,6 +126,7 @@ fn main() {
         st.shot("trophies", &mut c, &mut [Box::new(info::Info::achievements(rom))], &[]);
         st.shot("trophies_list", &mut c, &mut [Box::new(info::Info::achievements(rom))], &[vec![Action::Move(Dir::Right, false)], mv(Dir::Down, 6)].concat());
     }
+    st.shot("mii_faces", &mut c, &mut [home(), Box::new(menus::mii_faces())], &[]);
     st.shot("info_log_light", &mut l, &mut [Box::new(info::Info::new(id, None))], &[Action::Rb]);
     let m = Box::new(menus::start(&c));
     st.shot("menu", &mut c, &mut [home(), m], &[]);
