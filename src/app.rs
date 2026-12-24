@@ -36,7 +36,9 @@ pub enum Ev {
     ImportPlan(library::import::Plan),
     Downloads(library::downloads::Plan),
     MissingEmulators(Vec<library::emulators::Offer>),
-    Recomps(String, Vec<library::recomp::Project>),
+    Recomps(GameId, Vec<library::ports::Project>),
+    /// A port was installed. With what is left to do, if anything.
+    Ported(String, Option<String>),
     /// Moved by the sorter, so they replace older paths.
     EmulatorPaths(std::collections::BTreeMap<String, PathBuf>),
     Secrets(Vec<&'static str>),
@@ -184,6 +186,22 @@ impl App {
         let front = self.close_game_menu();
         if self.ctx.playing.is_none() { return }
         if front != 0 { sys::desktop::take_focus(front) } else if let Some(w) = &self.window { w.set_minimized(true) }
+    }
+
+    /// On its own thread, since a port's setup can take very long.
+    fn install_port(&mut self, p: library::ports::Project, id: GameId) {
+        use library::downloads::{Picks, places};
+        let home = std::env::home_dir().unwrap_or_default();
+        let ports = match places(&Picks { from: Some(home.clone()), ..Default::default() }, None, &home, &self.ctx.roots) { Ok(x) => x.ports, Err(e) => return self.toast(format!("Can't install {}: {e}", p.title), true) };
+        let rom = self.ctx.game(id).filter(|g| g.source == Source::Rom && p.platform.as_ref().is_some_and(|x| x.0 == g.platform)).map(|g| (library::ports::rom_of(g), g.platform.clone()));
+        self.toast(format!("Installing {}", p.title), false);
+        let (out, dir) = (self.out.clone(), ports.clone());
+        self.heavy.run(move |db, out| { out.report("Can't add the ports folder", watch(db, &dir, ScanMode::OneGamePerSubfolder)); });
+        std::thread::spawn(move || {
+            let r = library::ports::install(&p, rom.as_ref().map(|(r, s)| (r.as_path(), s.as_str())), &ports, &|text| out.send(Ev::Busy(Some((text, None)))));
+            out.send(Ev::Busy(None));
+            match r { Ok(left) => out.send(Ev::Ported(p.title, left)), Err(e) => { out.report("Can't install the recomp", Err(e)); } }
+        });
     }
 
     /// On its own thread: a slow download must not hold up scans.
@@ -381,15 +399,16 @@ impl App {
                     self.heavy.run(move |_, out| { out.report("Can't install emulators", install_emulators(out, &offers, retroarch.as_deref())); });
                     self.rescan();
                 }
-                AppCmd::FindRecomp(title) => {
-                    self.toast(format!("Looking for a recomp of {title}"), false);
-                    let out = self.out.clone();
+                AppCmd::FindRecomp(id) => if let Some(g) = self.ctx.game(id).cloned() {
+                    self.toast(format!("Looking for a recomp of {}", g.title), false);
+                    let (out, dir) = (self.out.clone(), self.paths.dir.clone());
                     // Its own thread: a slow answer must not hold up anything else.
-                    std::thread::spawn(move || match library::recomp::find_projects(&title) {
-                        Ok(v) => out.send(Ev::Recomps(title, v)),
+                    std::thread::spawn(move || match library::ports::find(&g.title, &g.platform, &dir) {
+                        Ok(v) => out.send(Ev::Recomps(id, v)),
                         Err(e) => { out.report("Can't search", Err(e)); }
                     });
                 }
+                AppCmd::InstallRecomp(p, id) => self.install_port(*p, id),
                 AppCmd::GameMenu => self.open_game_menu(0),
                 AppCmd::ResumeGame => self.resume_game(),
                 AppCmd::CloseGame { force } => {
@@ -681,11 +700,14 @@ impl ApplicationHandler<Ev> for App {
             Ev::Platforms(p) => self.ctx.platforms = p,
             Ev::Downloads(p) => self.ctx.downloads = Some(p),
             Ev::MissingEmulators(v) => self.stack.push(Box::new(menus::emulators(v))),
-            Ev::Recomps(title, v) => match &v[..] {
-                [] => self.toast(format!("No recomp found for {title}"), false),
-                [one] if one.origin == library::recomp::Origin::Known => { let (text, url) = (format!("Opening {} on GitHub", one.title), one.url()); self.toast(text, false); self.ctx.send(AppCmd::OpenUri(url)); self.dispatch() }
-                _ => self.stack.push(Box::new(menus::recomps(v))),
-            },
+            Ev::Recomps(id, v) => if v.is_empty() {
+                let title = self.ctx.game(id).map_or("this game".into(), |g| g.title.clone());
+                self.toast(format!("No recomp found for {title}"), false)
+            } else { self.stack.push(Box::new(menus::recomps(v, id))) },
+            Ev::Ported(title, left) => {
+                self.toast(match left { None => format!("{title} is ready"), Some(what) => format!("{title} is installed, but {what}") }, false);
+                self.rescan();
+            }
             Ev::EmulatorPaths(m) => { self.ctx.config(|c| c.emulators.extend(m)); self.dispatch() }
             Ev::ImportPlan(p) => self.ctx.import_plan = Some(p),
             Ev::Emulators(m) => { for (k, v) in &m { self.applied.emulators.entry(k.clone()).or_insert_with(|| v.clone()); } self.ctx.config(|c| for (k, v) in m { c.emulators.entry(k).or_insert(v); }); self.dispatch() }
@@ -869,7 +891,7 @@ mod tests {
         let platforms = library::platforms::load(Path::new("/nonexistent")).0;
         let mut scan = |found: &[(Source, &str)]| {
             let found: Vec<Found> = found.iter().map(|(source, platform)| Found { source: *source, source_key: format!("/r/{platform}"), title: "T".into(), platform: (*platform).into(),
-                install_dir: None, launch: LaunchSpec { target: LaunchTarget::Exe("x".into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None } }).collect();
+                install_dir: None, launch: LaunchSpec { target: LaunchTarget::Exe("x".into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None, env: vec![] } }).collect();
             db.upsert_scan(&found, &[Source::Rom, Source::Port], &["/r".into()]).unwrap();
             auto_folders(&db, &platforms).unwrap();
             let folders = db.folders().unwrap();

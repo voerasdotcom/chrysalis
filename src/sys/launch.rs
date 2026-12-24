@@ -214,7 +214,7 @@ fn join_args(args: &[String]) -> Result<String> {
 
 fn command(exe: &Path, spec: &LaunchSpec) -> Command {
     let mut c = Command::new(exe);
-    c.args(&spec.args);
+    c.args(&spec.args).envs(spec.env.iter().map(|(k, v)| (k, v)));
     if let Some(d) = spec.cwd.as_deref().or_else(|| parent(exe)) { c.current_dir(d); }
     c
 }
@@ -650,7 +650,7 @@ mod tests {
             v
         }
         fn spec(exe: PathBuf) -> LaunchSpec {
-            LaunchSpec { target: LaunchTarget::Exe(exe), args: vec![], cwd: None, pre: None, post: None, track_dir: None }
+            LaunchSpec { target: LaunchTarget::Exe(exe), args: vec![], cwd: None, pre: None, post: None, track_dir: None, env: vec![] }
         }
 
         #[test]

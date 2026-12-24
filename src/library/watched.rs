@@ -1,5 +1,5 @@
 //! User-chosen folders: PC games, loose files and ROMs.
-use super::{noise::is_noise, norm, platforms::{self, Platform}, read_text, recomp, wiiu};
+use super::{noise::is_noise, norm, platforms::{self, Platform}, ports, read_text, recomp, wiiu};
 use crate::{config::Config, model::*};
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
@@ -70,7 +70,7 @@ fn spec(exe: PathBuf, track_dir: Option<PathBuf>) -> LaunchSpec {
     let cwd = exe.parent().map(Path::to_path_buf);
     // Shortcuts, scripts and links are for the shell to open.
     let target = if extension(&exe) == "exe" { LaunchTarget::Exe(exe) } else { LaunchTarget::Shell(exe.to_string_lossy().into_owned()) };
-    LaunchSpec { target, args: vec![], cwd, pre: None, post: None, track_dir }
+    LaunchSpec { target, args: vec![], cwd, pre: None, post: None, track_dir, env: vec![] }
 }
 
 /// Lower is worse. `rel` is the exe relative to the game folder.
@@ -97,7 +97,7 @@ fn score(folder: &str, rel: &Path, size: u64) -> i32 {
 }
 
 /// A user override is only accepted when it names a file that really is inside the folder.
-fn inside(dir: &Path, rel: &Path) -> Option<PathBuf> {
+pub(super) fn inside(dir: &Path, rel: &Path) -> Option<PathBuf> {
     if !rel.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) { return None }
     let full = dir.join(rel);
     let real = full.canonicalize().ok()?;
@@ -107,6 +107,7 @@ fn inside(dir: &Path, rel: &Path) -> Option<PathBuf> {
 /// The game in one subfolder, if there is one.
 fn subfolder_game(dir: &Path, folder: &str, rule: &WatchRule, skip: &[String]) -> Result<Option<Found>> {
     let port = recomp::identify(dir).filter(|h| h.confidence >= 60);
+    let own = ports::Installed::read(dir);
     let chosen = rule.exe_override.get(folder).and_then(|rel| {
         let exe = inside(dir, rel);
         if exe.is_none() { log::warn!("{folder}: the chosen program {} is not in the folder", rel.display()) }
@@ -117,11 +118,18 @@ fn subfolder_game(dir: &Path, folder: &str, rule: &WatchRule, skip: &[String]) -
         launch: spec(exe, Some(track)), install_dir: Some(dir.to_path_buf()),
     };
     let title = || clean_title(folder, false);
+    if let Some(own) = &own && let Some(s) = own.start(dir) {
+        let mut f = found(Source::Port, own.title.clone(), chosen.unwrap_or(s.exe), dir.to_path_buf());
+        (f.launch.args, f.launch.env) = (s.args, s.env);
+        return Ok(Some(f));
+    }
+    let title = || own.as_ref().map_or_else(title, |o| o.title.clone());
+    let kind = if own.is_some() { Source::Port } else { Source::Local };
     if let Some(h) = port {
-        return Ok(Some(found(Source::Port, h.title, chosen.unwrap_or(h.exe), dir.to_path_buf())));
+        return Ok(Some(found(Source::Port, own.map_or(h.title, |o| o.title), chosen.unwrap_or(h.exe), dir.to_path_buf())));
     }
     if let Some(exe) = chosen {
-        return Ok(Some(found(Source::Local, title(), exe, dir.to_path_buf())));
+        return Ok(Some(found(kind, title(), exe, dir.to_path_buf())));
     }
     let (entries, _) = walk(dir, DEPTH, GAME_ENTRIES)?;
     let mut exes: Vec<(i32, &Entry)> = entries.iter()
@@ -142,7 +150,7 @@ fn subfolder_game(dir: &Path, folder: &str, rule: &WatchRule, skip: &[String]) -
             None => return Ok(None),
         },
     };
-    Ok(Some(found(Source::Local, title(), launch, track)))
+    Ok(Some(found(kind, title(), launch, track)))
 }
 
 fn per_subfolder(root: &WatchedRoot, skip: &[String], platforms: &[Platform], cfg: &Config) -> Result<Vec<Found>> {
@@ -253,7 +261,7 @@ fn packaged(t: wiiu::Title, platforms: &[Platform], cfg: &Config) -> Option<Foun
 pub(super) fn rom(path: &Path, title: String, p: &Platform, cfg: &Config) -> Found {
     // Without a configured emulator the file is left to whatever Windows associates with it.
     let launch = platforms::launch_for(p, path, cfg).unwrap_or_else(|_| LaunchSpec {
-        target: LaunchTarget::Shell(path.to_string_lossy().into_owned()), args: vec![], cwd: None, pre: None, post: None, track_dir: None });
+        target: LaunchTarget::Shell(path.to_string_lossy().into_owned()), args: vec![], cwd: None, pre: None, post: None, track_dir: None, env: vec![] });
     Found { source: Source::Rom, source_key: path.to_string_lossy().into_owned(), title, platform: p.id.clone(), launch, install_dir: None }
 }
 

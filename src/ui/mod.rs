@@ -1,6 +1,6 @@
 //! Screens are state plus two functions: `handle` an action, `draw` a frame. No I/O, no OS calls:
 //! side effects go out as `AppCmd` and come back through `Ctx` on a later frame.
-use crate::{config::Config, gfx::draw::{DrawList, Rect}, model::*, sys, theme::Theme};
+use crate::{config::Config, gfx::draw::{DrawList, Rect}, library::ports::Project, model::*, sys, theme::Theme};
 use std::path::PathBuf;
 
 pub mod kit;
@@ -55,7 +55,7 @@ pub enum AppCmd {
     /// Look for emulators the library needs; the answer opens a menu.
     MissingEmulators, InstallEmulators(Vec<crate::library::emulators::Offer>),
     /// Look for native ports of a game by title; opens the project, or a menu when there are several.
-    FindRecomp(String),
+    FindRecomp(GameId), InstallRecomp(Box<Project>, GameId),
     GameMenu, ResumeGame, CloseGame { force: bool },
     OptimizeScan, Optimize(sys::optimize::Choice),
     Rescan,

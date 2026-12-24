@@ -14,6 +14,7 @@ pub mod epic;
 pub mod gog;
 pub mod noise;
 pub mod platforms;
+pub mod ports;
 pub mod recomp;
 pub mod shots;
 pub mod smart;
@@ -156,7 +157,7 @@ pub(crate) mod registry {
 #[cfg(test)]
 pub(crate) fn exe_found(source: Source, key: &str, exe: &str, dir: Option<&str>) -> Found {
     Found { source, source_key: key.into(), title: key.into(), platform: "windows".into(), install_dir: dir.map(Into::into),
-        launch: LaunchSpec { target: LaunchTarget::Exe(exe.into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None } }
+        launch: LaunchSpec { target: LaunchTarget::Exe(exe.into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None, env: vec![] } }
 }
 
 #[cfg(test)]

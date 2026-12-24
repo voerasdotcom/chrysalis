@@ -32,6 +32,8 @@ pub struct LaunchSpec {
     #[serde(default)] pub post: Option<PathBuf>,
     /// Processes whose image lives under this directory count as the game (launcher-wrapped titles).
     #[serde(default)] pub track_dir: Option<PathBuf>,
+    /// Extra environment variables.
+    #[serde(default)] pub env: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

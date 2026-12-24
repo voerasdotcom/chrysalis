@@ -170,7 +170,7 @@ fn scan_dir(root: &Path) -> Result<Vec<Found>> {
                 source_key: app.id.to_string(),
                 title: app.name,
                 platform: "windows".into(),
-                launch: LaunchSpec { target: LaunchTarget::Shell(format!("steam://rungameid/{}", app.id)), args: vec![], cwd: None, pre: None, post: None, track_dir: Some(dir.clone()) },
+                launch: LaunchSpec { target: LaunchTarget::Shell(format!("steam://rungameid/{}", app.id)), args: vec![], cwd: None, pre: None, post: None, track_dir: Some(dir.clone()), env: vec![] },
                 install_dir: Some(dir),
             });
         }

@@ -80,7 +80,7 @@ impl Client {
         for title in super::search_titles(game) {
             let term = title.replace(['"', '\\', ';'], " ");
             let v = self.query("games", &format!("search \"{term}\"; {FIELDS}{filter} limit 20;"), cancel)?;
-            if let Some(g) = pick(&v, title) { return Ok(Some(g.clone())) }
+            if let Some(g) = pick(&v, &title) { return Ok(Some(g.clone())) }
         }
         Ok(None)
     }

@@ -224,7 +224,7 @@ pub(crate) mod sample {
     fn game(id: i64, title: &str, platform: &str) -> Game {
         Game {
             id, source: Source::Steam, source_key: id.to_string(), title: title.into(), sort_title: title.to_lowercase(), platform: platform.into(),
-            launch: LaunchSpec { target: LaunchTarget::Exe("x".into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None },
+            launch: LaunchSpec { target: LaunchTarget::Exe("x".into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None, env: vec![] },
             install_dir: None, meta: Metadata::default(), favorite: false, hidden: false, missing: false, added_at: 0,
             playtime_s: 600, play_count: 2, last_played: Some(crate::db::now() - 7200 * id),
             art: Art { grid: (id % 2 == 0).then(|| "g.png".into()), ..Default::default() },

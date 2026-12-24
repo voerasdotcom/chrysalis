@@ -181,7 +181,7 @@ pub fn launch_for(p: &Platform, rom: &Path, cfg: &Config) -> Result<LaunchSpec> 
             None => substitute(a, &values),
         });
     }
-    Ok(LaunchSpec { target: LaunchTarget::Exe(exe.clone()), args, cwd: home.map(Path::to_path_buf), pre: None, post: None, track_dir: None })
+    Ok(LaunchSpec { target: LaunchTarget::Exe(exe.clone()), args, cwd: home.map(Path::to_path_buf), pre: None, post: None, track_dir: None, env: vec![] })
 }
 
 /// Emulator key, program names, folder names.

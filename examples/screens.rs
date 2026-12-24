@@ -33,7 +33,7 @@ fn art(p: PathBuf, w: u32, h: u32, seed: u32) -> PathBuf {
 fn sample(dir: &Path) -> Ctx {
     let mut db = chrysalis::db::Db::memory().unwrap();
     let found: Vec<Found> = TITLES.iter().enumerate().map(|(i, (t, s, p))| Found { source: *s, source_key: format!("/g/{i}"), title: t.to_string(), platform: p.to_string(), install_dir: None,
-        launch: LaunchSpec { target: LaunchTarget::Exe(format!("/g/{i}/game.exe").into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None } }).collect();
+        launch: LaunchSpec { target: LaunchTarget::Exe(format!("/g/{i}/game.exe").into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None, env: vec![] } }).collect();
     db.upsert_scan(&found, &[], &[]).unwrap();
     let cfg = Config { setup_done: true, ..Default::default() };
     let mut c = Ctx::new(cfg.clone(), resolve_theme(dir, &cfg));
@@ -179,7 +179,7 @@ fn main() {
         st.shot("game_exit", &mut c, &mut [home(), m], &mv(Dir::Down, 3));
     }
     {
-        use chrysalis::library::{emulators::missing, platforms, recomp::{Origin, Project}};
+        use chrysalis::library::{emulators::missing, platforms, ports::{Origin, Project}};
         let mut c = fresh(&|_| {});
         let all = platforms::load(std::path::Path::new("/nonexistent")).0;
         let used = ["wiiu", "ps2", "snes", "nes", "gc", "wii", "switch"].map(String::from).into();
@@ -187,9 +187,14 @@ fn main() {
         st.shot("missing_emulators", &mut c, &mut [home(), Box::new(menus::emulators(offers.clone()))], &[]);
         let mut m = menus::emulators(offers);
         if let Nav::Replace(confirm) = m.handle(Action::A, &mut c) { st.shot("missing_confirm", &mut c, &mut [home(), confirm], &[]) }
-        let project = |t: &str, r: &str, origin| Project { title: t.into(), repo: r.into(), origin };
-        let m = menus::recomps(vec![project("2 Ship 2 Harkinian", "2ship2harkinian/2ship2harkinian", Origin::Known), project("SomeRecomp", "someone/SomeRecomp", Origin::Listed)]);
-        st.shot("recomps", &mut c, &mut [home(), Box::new(m)], &[]);
+        let project = |t: &str, r: &str, origin, platform: Option<(&str, &str)>| Project { title: t.into(), game: "Banjo-Kazooie".into(), repo: r.into(), origin, platform: platform.map(|p| (p.0.into(), p.1.into())), tag: None, size: "18 MB".into(),
+            note: "The first time it starts, it asks for your ROM of the USA version and turns it into the files it plays from. That takes about a minute.".into() };
+        let m = menus::recomps(vec![project("Banjo: Recompiled", "BanjoRecomp/BanjoRecomp", Origin::Known, Some(("n64", "Nintendo 64"))), project("Banjo-Kazooie Port", "someone/bk-port", Origin::Listed, Some(("n64", "Nintendo 64"))),
+            project("Nuts & Bolts Recomp", "someone/nuts", Origin::Listed, Some(("xbox360", "Xbox 360"))), project("SomeRecomp", "someone/SomeRecomp", Origin::Search(41), None)], base.games[0].id);
+        let mut m: Box<dyn Screen> = Box::new(m);
+        m.handle(Action::Move(Dir::Down, false), &mut c);
+        if let Nav::Push(mut one) = m.handle(Action::A, &mut c) && let Nav::Replace(ask) = one.handle(Action::A, &mut c) { st.shot("recomp_confirm", &mut c, &mut [home(), ask], &[]) }
+        st.shot("recomps", &mut c, &mut [home(), m], &[]);
     }
     st.shot("start_menu", &mut fresh(&|_| {}), &mut [Box::new(menus::start(&fresh(&|_| {})))], &mv(Dir::Down, 7));
     for i in 0..8 { st.shot(&format!("wizard_{i}"), &mut c, &mut [Box::new(wizard::Wizard::default())], &(0..i).flat_map(|_| [vec![Action::Move(Dir::Down, true); 12], vec![Action::A]].concat()).collect::<Vec<_>>()) }

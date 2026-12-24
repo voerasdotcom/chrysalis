@@ -49,7 +49,7 @@ mod tests {
     fn matches_appid_and_longest_title() {
         let mut db = crate::db::Db::memory().unwrap();
         let f = |k: &str, t: &str| Found { source: Source::Steam, source_key: k.into(), title: t.into(), platform: "windows".into(), install_dir: None,
-            launch: LaunchSpec { target: LaunchTarget::Shell(String::new()), args: vec![], cwd: None, pre: None, post: None, track_dir: None } };
+            launch: LaunchSpec { target: LaunchTarget::Shell(String::new()), args: vec![], cwd: None, pre: None, post: None, track_dir: None, env: vec![] } };
         db.upsert_scan(&[f("400", "Portal"), f("620", "Portal 2")], &[Source::Steam], &[]).unwrap();
         let games = db.games().unwrap();
         let t = tempfile::tempdir().unwrap();

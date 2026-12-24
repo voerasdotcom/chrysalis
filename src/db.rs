@@ -238,7 +238,7 @@ mod tests {
     use super::*;
     fn found(source: Source, key: &str, title: &str) -> Found {
         Found { source, source_key: key.into(), title: title.into(), platform: "windows".into(), install_dir: None,
-            launch: LaunchSpec { target: LaunchTarget::Exe(key.into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None } }
+            launch: LaunchSpec { target: LaunchTarget::Exe(key.into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None, env: vec![] } }
     }
 
     #[test]

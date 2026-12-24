@@ -10,15 +10,18 @@ pub fn is_archive(p: &Path) -> bool { matches!(watched::extension(p).as_str(), "
 fn is_zip(p: &Path) -> bool { watched::extension(p) == "zip" }
 pub fn open_zip(p: &Path) -> Result<zip::ZipArchive<BufReader<File>>> { Ok(zip::ZipArchive::new(BufReader::new(File::open(p)?))?) }
 
+/// Runs without a console window.
+pub(super) fn quiet(exe: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(exe);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, windows::Win32::System::Threading::CREATE_NO_WINDOW.0);
+    c
+}
+
 fn tar(args: &[&str], archive: &Path) -> Command {
     #[cfg(windows)]
-    let mut c = {
-        use std::os::windows::process::CommandExt;
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-        let mut c = Command::new(Path::new(&root).join(r"System32\tar.exe"));
-        c.creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0);
-        c
-    };
+    let mut c = quiet(&Path::new(&std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join(r"System32\tar.exe"));
     #[cfg(not(windows))]
     let mut c = Command::new("bsdtar");
     // A wrong password makes it fail on locked archives instead of waiting for someone to type one.

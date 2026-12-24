@@ -1,10 +1,7 @@
 //! Fingerprints for native recompilations, decompilations and engine ports.
 //!
 //! `recomp_db.json` holds one line per known port. Unknown ports are recognised by the files their toolchains always ship.
-use crate::scrape::{THRESHOLD, normalise, similarity};
-use anyhow::{Context, Result, ensure};
-use super::xbox::unescape;
-use regex::Regex;
+use crate::scrape::{THRESHOLD, similarity};
 use serde::Deserialize;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -94,83 +91,11 @@ pub fn art_title(title: &str) -> Option<&'static str> {
     DB.ports.iter().find(|p| p.title.eq_ignore_ascii_case(title))?.art.as_deref()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Origin { /// From our own list, checked by hand.
-    Known, /// On recomplauncher.com, which keeps a list of ports.
-    Listed, /// A GitHub search result with this many stars.
-    Search(u32) }
-
-/// A project that may replace a console game with a native program.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Project { pub title: String, /// "owner/name" on GitHub
-    pub repo: String, pub origin: Origin }
-impl Project { pub fn url(&self) -> String { format!("https://github.com/{}", self.repo) } }
-
-/// From our own list, by the original game's title.
-pub fn projects(game: &str) -> Vec<Project> {
+/// Title and GitHub project ("owner/name") of the ports in our own list, by the original game's title.
+pub fn known(game: &str) -> Vec<(String, String)> {
     let same = |t: &str| similarity(game, t) >= THRESHOLD;
     DB.ports.iter().filter(|p| p.art.as_deref().is_some_and(same) || p.games.iter().any(|g| same(&g.art)))
-        .filter_map(|p| Some(Project { title: p.title.clone(), repo: p.repo.clone()?, origin: Origin::Known })).collect()
-}
-
-/// Fake "recomp" downloads exist, and hardly any of them collect stars.
-const MIN_STARS: u32 = 20;
-const LIST: &str = "https://recomplauncher.com";
-const MAX_LISTED: usize = 5;
-
-/// Our list first, then recomplauncher.com's, then a GitHub search.
-pub fn find_projects(game: &str) -> Result<Vec<Project>> {
-    let known = projects(game);
-    if !known.is_empty() { return Ok(known) }
-    match listed_projects(game) {
-        Ok(v) if !v.is_empty() => return Ok(v),
-        Ok(_) => {}
-        Err(e) => log::warn!("recomp list: {e:#}"),
-    }
-    let mut r = crate::scrape::agent().get("https://api.github.com/search/repositories").query("q", format!("{} recomp in:name,description", normalise(game)))
-        .query("sort", "stars").query("per_page", "30").header("Accept", "application/vnd.github+json").call().context("GitHub could not be reached")?;
-    ensure!(r.status().is_success(), "GitHub answered {}", r.status());
-    Ok(matching(game, &r.body_mut().with_config().limit(4 << 20).read_json()?))
-}
-
-fn listed_projects(game: &str) -> Result<Vec<Project>> {
-    let page = |path: &str| -> Result<String> {
-        let mut r = crate::scrape::agent().get(format!("{LIST}{path}")).call()?;
-        ensure!(r.status().is_success(), "{LIST} answered {}", r.status());
-        Ok(r.body_mut().with_config().limit(8 << 20).read_to_string()?)
-    };
-    let mut out: Vec<Project> = vec![];
-    for (path, title) in in_list(game, &page("/all")?).into_iter().take(MAX_LISTED) {
-        if let Some(repo) = page(&path).ok().and_then(|p| repo_in(&p)) && !out.iter().any(|p| p.repo == repo) { out.push(Project { title, repo, origin: Origin::Listed }) }
-    }
-    Ok(out)
-}
-
-/// (page, port title) of every entry for this game: `<a href="/game/x">Port</a> — Original game</li>`
-fn in_list(game: &str, html: &str) -> Vec<(String, String)> {
-    static ENTRY: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"<a href="(/game/[A-Za-z0-9_-]+)">([^<]+)</a>\s*—\s*([^<]+)</li>"#).ok());
-    let text = |s: &str| unescape(&s.replace("&#39;", "'").replace("&#x27;", "'"));
-    ENTRY.iter().flat_map(|re| re.captures_iter(html)).filter(|c| similarity(game, &text(&c[3])) >= THRESHOLD).map(|c| (c[1].to_owned(), text(&c[2]))).collect()
-}
-
-/// The project's repository. The site's own are linked on every page.
-fn repo_in(html: &str) -> Option<String> {
-    static REPO: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"href="https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)"#).ok());
-    REPO.as_ref()?.captures_iter(html).map(|c| c[1].to_owned()).find(|r| !r.starts_with("elripalda/"))
-}
-
-fn matching(game: &str, answer: &serde_json::Value) -> Vec<Project> {
-    let squash = |s: &str| normalise(s).replace(' ', "");
-    let want = squash(game);
-    if want.is_empty() { return vec![] }
-    answer["items"].as_array().into_iter().flatten().filter_map(|i| {
-        let (repo, name) = (i["full_name"].as_str()?, i["name"].as_str()?);
-        let stars = i["stargazers_count"].as_u64()? as u32;
-        let safe = repo.split('/').count() == 2 && repo.chars().all(|c| c.is_ascii_alphanumeric() || "/-_.".contains(c));
-        let about = i["description"].as_str().unwrap_or_default();
-        (safe && stars >= MIN_STARS && (squash(name).contains(&want) || squash(about).contains(&want)))
-            .then(|| Project { title: name.into(), repo: repo.into(), origin: Origin::Search(stars) })
-    }).take(8).collect()
+        .filter_map(|p| Some((p.title.clone(), p.repo.clone()?))).collect()
 }
 
 fn identify_depth(dir: &Path, depth: u8) -> Option<Hit> {
@@ -490,36 +415,6 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn projects_for_a_game() {
-        let names = |t: &str| projects(t).into_iter().map(|p| p.repo).collect::<Vec<_>>();
-        assert_eq!(names("Legend of Zelda, The - Majora's Mask (USA)"), ["2ship2harkinian/2ship2harkinian", "Zelda64Recomp/Zelda64Recomp"]);
-        assert_eq!(names("Sonic Unleashed"), ["hedge-dev/UnleashedRecomp"]);
-        assert!(names("Kirby 64: The Crystal Shards").is_empty());
-        let answer = serde_json::json!({"items": [
-            {"full_name": "a/KirbySuperStarRecomp", "name": "KirbySuperStarRecomp", "stargazers_count": 90, "description": null},
-            {"full_name": "b/fake", "name": "Kirby Super Star", "stargazers_count": 3, "description": "download now"},
-            {"full_name": "c/other", "name": "other", "stargazers_count": 900, "description": "Some recomp"},
-            {"full_name": "../../evil", "name": "Kirby Super Star", "stargazers_count": 900, "description": ""}]});
-        assert_eq!(matching("Kirby Super Star", &answer).into_iter().map(|p| p.repo).collect::<Vec<_>>(), ["a/KirbySuperStarRecomp"]);
-        let list = r#"<li><a href="/game/shake-it">Shake It! &amp; more</a> — Wario Land: Shake It!</li><li><a href="/game/x5">X5</a> — Mega Man X5</li><li><a href="/game/x4">X4</a> — Mega Man X4</li>"#;
-        assert_eq!(in_list("Wario Land - Shake It! (USA)", list), [("/game/shake-it".to_string(), "Shake It! & more".to_string())]);
-        assert_eq!(in_list("Mega Man X5", list).len(), 1);
-        let page = r#"<a href="https://github.com/elripalda/RecompLauncher">x</a><a href="https://github.com/me/my.port/releases">y</a>"#;
-        assert_eq!(repo_in(page).as_deref(), Some("me/my.port"));
-    }
-
-    #[test]
-    #[ignore = "asks the internet"]
-    fn live_search() {
-        for (game, origin) in [("Super Mario 64", 0), ("Army of Two", 1), ("Wario Land: Shake It!", 1)] {
-            let v = find_projects(game).unwrap();
-            println!("{game}: {v:?}");
-            assert!(v.iter().all(|p| matches!((p.origin, origin), (Origin::Known, 0) | (Origin::Listed, 1))) && !v.is_empty());
-        }
-        println!("{:?}", find_projects("Zzyzx Nonexistent Quest").unwrap());
-    }
 
     use std::fs;
 

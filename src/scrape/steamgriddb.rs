@@ -48,8 +48,8 @@ pub fn fetch(key: &str, game: &Game, wanted: &[ArtKind], cancel: &AtomicBool) ->
         None => {
             let mut found = None;
             for title in super::search_titles(game) {
-                let url = format!("{API}/search/autocomplete/{}", encode(title));
-                found = get(key, &url, &[], cancel)?.and_then(|v| parse_search(&v, title));
+                let url = format!("{API}/search/autocomplete/{}", encode(&title));
+                found = get(key, &url, &[], cancel)?.and_then(|v| parse_search(&v, &title));
                 if found.is_some() { break }
             }
             let Some(id) = found else { return Ok(Hit::default()) };

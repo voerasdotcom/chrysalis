@@ -563,7 +563,7 @@ pub mod tests {
     pub fn ctx(n: usize) -> Ctx {
         let mut db = Db::memory().unwrap();
         let v: Vec<Found> = (0..n).map(|i| Found { source: Source::Local, source_key: format!("/g/{i}"), title: format!("Game {i}"), platform: "windows".into(), install_dir: None,
-            launch: LaunchSpec { target: LaunchTarget::Exe("/x".into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None } }).collect();
+            launch: LaunchSpec { target: LaunchTarget::Exe("/x".into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None, env: vec![] } }).collect();
         db.upsert_scan(&v, &[], &[]).unwrap();
         db.add_folder("F", "mint", None, None).unwrap();
         let mut c = Ctx::new(Config { setup_done: true, ..Default::default() }, Theme::builtin(true));

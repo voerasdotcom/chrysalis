@@ -92,9 +92,13 @@ Updates and DLC are left out, because Cemu has to install them: **File > Install
 
 ## Recomps
 
-**Search for a recomp** in a game's options looks for a native port. Ports that Chrysalis knows open on GitHub directly. For others it asks
-[recomplauncher.com](https://recomplauncher.com), then GitHub's search, and lists the matches. Those are not checked, so look at a project before you run it.
-Only the game's title is sent, and only when you search.
+**Search for a recomp** in a game's options looks for native ports. The matches come from Chrysalis' own list and the catalogue of
+[recomplauncher.com](https://recomplauncher.com), or from GitHub's search if neither has the game. Ports of the game's own system come first, then the rest by system.
+
+**Download and set up** takes the Windows version from the developer's GitHub release and puts it in your ports folder. Ports with a
+[`recomplauncher.json`](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md) are set up with the ROM you searched from, if it is the version they need.
+Others ask for your copy of the game when they start. Chrysalis does not check these programs, and never downloads games.
+The search downloads the whole catalogue once a day. Your game's title is only sent if GitHub's search is needed.
 
 ## Optimize Handheld
 

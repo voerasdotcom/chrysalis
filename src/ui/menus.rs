@@ -1,6 +1,6 @@
 //! Start menu, item menus, search, and small prompts.
 use super::{keyboard::*, kit::*, *};
-use crate::library::{emulators::{Get, Offer}, recomp::{Origin, Project}};
+use crate::library::{emulators::{Get, Offer}, ports::{Origin, Project}};
 use crate::{config::{GameButton, Sort}, gfx::{draw::*, icons::Icon}, sys::{hardware::{Change, PadMode}, status::{MediaKey, Set}}};
 
 type Act = Box<dyn FnMut(&mut Ctx) -> Nav>;
@@ -134,13 +134,39 @@ pub fn emulators(offers: Vec<Offer>) -> Menu {
     m
 }
 
-pub fn recomps(projects: Vec<Project>) -> Menu {
+/// Ports of the game `id`, as sorted by the search.
+pub fn recomps(projects: Vec<Project>, id: GameId) -> Menu {
     let mut m = Menu::new("Possible recomps");
     for p in projects {
-        let detail = match p.origin { Origin::Known => p.repo.clone(), Origin::Listed => format!("From recomplauncher.com  ·  {}", p.repo), Origin::Search(stars) => format!("{stars} stars, not checked  ·  {}", p.repo) };
-        m.row(Row::new(p.title.as_str(), Value::None).icon(if p.origin == Origin::Known { Icon::Check } else { Icon::Search }).detail(detail), move |ctx| { ctx.send(AppCmd::OpenUri(p.url())); Nav::Pop });
+        let source = match p.origin { Origin::Known => "Known to Chrysalis".into(), Origin::Listed => "From recomplauncher.com".into(), Origin::Search(stars) => format!("{stars} stars on GitHub") };
+        let platform = p.platform.as_ref().map(|p| p.1.clone()).unwrap_or_default();
+        m.row(Row::new(p.title.as_str(), Value::Choice(platform)).icon(if p.origin == Origin::Known { Icon::Check } else { Icon::Search }).detail(source),
+            move |_| Nav::Push(Box::new(recomp(p.clone(), id))));
     }
     m
+}
+
+fn recomp(p: Project, id: GameId) -> Menu {
+    let mut m = Menu::new(p.title.clone());
+    let url = p.url();
+    m.row(Row::new("Download and set up", Value::Text(p.size.clone())).icon(Icon::Download), move |_| {
+        let mut lines = vec![format!("From github.com/{}", p.repo), "Its files go to your ports folder, and its setup may run once.".into()];
+        if p.origin != Origin::Known { lines.push("Chrysalis has not checked this program. Install it only if you trust it.".into()) }
+        lines.push("You need your own copy of the game.".into());
+        lines.extend(wrap(&p.note, 78).into_iter().take(6));
+        Nav::Replace(Box::new(Confirm::new(format!("Install {}?", p.title), lines, "Install", AppCmd::InstallRecomp(Box::new(p.clone()), id))))
+    });
+    m.cmd(Icon::Search, "Open on GitHub", AppCmd::OpenUri(url));
+    m
+}
+
+/// Lines of at most `width` letters, broken at spaces.
+fn wrap(s: &str, width: usize) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for w in s.split_whitespace() {
+        match out.last_mut() { Some(l) if l.chars().count() + 1 + w.chars().count() <= width => { l.push(' '); l.push_str(w) } _ => out.push(w.into()) }
+    }
+    out
 }
 
 pub fn start(ctx: &Ctx) -> Menu {
@@ -256,7 +282,7 @@ pub fn game(id: GameId, folder: Option<i64>, ctx: &Ctx) -> Menu {
     if ctx.playing == Some(id) { exits(&mut m, g.title.clone(), Nav::Replace) }
     shared(&mut m, vec![id], folder);
     if g.hidden { m.acts.pop(); m.rows.pop(); m.cmd(Icon::Lock, "Show again", AppCmd::SetHidden(vec![id], false)) }
-    m.cmd(Icon::Chip, "Search for a recomp", AppCmd::FindRecomp(g.title.clone()));
+    m.cmd(Icon::Chip, "Search for a recomp", AppCmd::FindRecomp(id));
     let edit = |g: &Game, f: fn(&mut Game, String)| { let g = g.clone(); move |s: String, ctx: &mut Ctx| { let mut g = g.clone(); f(&mut g, s); ctx.send(AppCmd::EditGame { id: g.id, title: g.title, launch: g.launch }) } };
     let (e, t) = (edit(&g, |g, s| if !s.trim().is_empty() { g.title = s.trim().into() }), g.title.clone());
     m.add(Icon::Edit, "Rename", move |_| Nav::Replace(Box::new(Prompt::new("Title", &t, e.clone()))));

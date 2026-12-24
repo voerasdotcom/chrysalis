@@ -3,7 +3,7 @@
 //!
 //! "howlongtobeat" has no public API and its robots.txt forbids automated retrieval, so that entry
 //! takes time-to-beat from IGDB's `game_time_to_beats` and needs the IGDB keys.
-use crate::{config::Config, db::Db, library::{platforms, recomp}, model::*};
+use crate::{config::Config, db::Db, library::{platforms, ports::Installed, recomp}, model::*};
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
@@ -236,9 +236,11 @@ fn scrape_game(s: &Shared, game: &Game) -> Event {
 }
 
 /// Titles to search for, in order. Ports are often only known to art sites by the original game.
-pub(crate) fn search_titles(game: &Game) -> Vec<&str> {
-    let mut v = vec![game.title.as_str()];
-    if game.source == Source::Port && let Some(t) = recomp::art_title(&game.title) { v.push(t) }
+pub(crate) fn search_titles(game: &Game) -> Vec<String> {
+    let mut v = vec![game.title.clone()];
+    if game.source == Source::Port {
+        v.extend(recomp::art_title(&game.title).map(str::to_owned).or_else(|| Some(Installed::read(game.install_dir.as_deref()?)?.game)));
+    }
     v
 }
 
@@ -249,7 +251,7 @@ mod tests {
     pub(crate) fn game(source: Source, key: &str, title: &str, platform: &str) -> Game {
         Game {
             id: 1, source, source_key: key.into(), title: title.into(), sort_title: title.to_lowercase(), platform: platform.into(),
-            launch: LaunchSpec { target: LaunchTarget::Exe(key.into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None },
+            launch: LaunchSpec { target: LaunchTarget::Exe(key.into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None, env: vec![] },
             install_dir: None, meta: Default::default(), favorite: false, hidden: false, missing: false, added_at: 0,
             playtime_s: 0, play_count: 0, last_played: None, art: Default::default(),
         }

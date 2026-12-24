@@ -51,7 +51,7 @@ fn parse(json: &str) -> Result<Option<Found>> {
         source_key: i.AppName,
         title: i.DisplayName,
         platform: "windows".into(),
-        launch: LaunchSpec { target: LaunchTarget::Shell(url), args: vec![], cwd: None, pre: None, post: None, track_dir: Some(dir.clone()) },
+        launch: LaunchSpec { target: LaunchTarget::Shell(url), args: vec![], cwd: None, pre: None, post: None, track_dir: Some(dir.clone()), env: vec![] },
         install_dir: Some(dir),
     }))
 }

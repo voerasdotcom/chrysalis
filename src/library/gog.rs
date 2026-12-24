@@ -62,6 +62,7 @@ fn parse(id: &str, value: impl Fn(&str) -> Option<String>) -> Option<Found> {
             cwd: get("workingDir").map(PathBuf::from).or_else(|| dir.clone()),
             pre: None, post: None,
             track_dir: dir.clone(),
+            env: vec![],
         },
         install_dir: dir,
     })

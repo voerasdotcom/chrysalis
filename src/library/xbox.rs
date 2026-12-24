@@ -71,7 +71,7 @@ fn parse(manifest: &str, game_config: &str, family: &str, display: &str, name: &
         source_key: family.to_owned(),
         title,
         platform: "windows".into(),
-        launch: LaunchSpec { target: LaunchTarget::Aumid(format!("{family}!{app}")), args: vec![], cwd: None, pre: None, post: None, track_dir: Some(dir.to_path_buf()) },
+        launch: LaunchSpec { target: LaunchTarget::Aumid(format!("{family}!{app}")), args: vec![], cwd: None, pre: None, post: None, track_dir: Some(dir.to_path_buf()), env: vec![] },
         install_dir: Some(PathBuf::from(dir)),
     })
 }
