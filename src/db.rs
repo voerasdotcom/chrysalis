@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, Row, params};
 use std::path::{Path, PathBuf};
 
-const MIGRATIONS: &[&str] = &[include_str!("schema.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("schema.sql"), "CREATE TABLE auto_folders (rule TEXT PRIMARY KEY) STRICT;"];
 
 pub struct Db(pub Connection);
 
@@ -152,6 +152,12 @@ impl Db {
         self.0.execute("INSERT INTO folders (name, color, icon, rule) VALUES (?1,?2,?3,?4)", params![name, color, icon, rule])?;
         Ok(self.0.last_insert_rowid())
     }
+    /// Once per rule, so a folder the user deleted does not come back.
+    pub fn add_auto_folder(&self, name: &str, color: &str, rule: &SmartRule) -> Result<()> {
+        let new = self.0.execute("INSERT OR IGNORE INTO auto_folders VALUES (?1)", [serde_json::to_string(rule)?])? == 1;
+        if new && !self.folders()?.iter().any(|f| f.rule.as_ref() == Some(rule)) { self.add_folder(name, color, None, Some(rule))?; }
+        Ok(())
+    }
     pub fn delete_folder(&self, id: i64) -> Result<()> { self.0.execute("DELETE FROM folders WHERE id=?1", [id])?; Ok(()) }
     pub fn folder_games(&self, id: i64) -> Result<Vec<GameId>> {
         let mut q = self.0.prepare("SELECT game_id FROM folder_games WHERE folder_id=?1 ORDER BY position")?;
@@ -235,6 +241,19 @@ mod tests {
             launch: LaunchSpec { target: LaunchTarget::Exe(key.into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None } }
     }
 
+    #[test]
+    fn a_library_from_the_first_version_opens() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("library.db");
+        let c = Connection::open(&p).unwrap();
+        c.execute_batch(&format!("{} PRAGMA user_version=1; INSERT INTO folders (name, color) VALUES ('Mine', 'dawn');", MIGRATIONS[0])).unwrap();
+        drop(c);
+        for _ in 0..2 {
+            let db = Db::open(&p).unwrap();
+            db.add_auto_folder("N64", "dawn", &SmartRule::Platform("n64".into())).unwrap();
+            assert_eq!(db.folders().unwrap().iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Mine", "N64"]);
+        }
+    }
     #[test]
     fn rescan_keeps_edits_playtime_and_unscanned_sources() {
         let mut db = Db::memory().unwrap();

@@ -39,6 +39,7 @@ Touch and keyboard also work. Tapping rows in long lists is only partly supporte
 Hold **View (Select)** for about a second during a game. The menu has Resume, Controller settings, Quick Settings, Exit game and
 Force exit, and shows what any app on the PC is playing, with play, pause, next and previous. The Menu button on the home screen
 shows the same player. **Settings > System & Advanced > In-game menu** changes or turns off the button.
+While a game runs, Exit game and Force exit are also in the Start menu and in the options of that game on Home.
 
 The menu opens Chrysalis in front of the game; it is not drawn over it. The game also receives the button you hold, and most games keep
 running behind the menu unless they pause themselves. Force exit loses unsaved progress.
@@ -60,7 +61,7 @@ HowLongToBeat does not allow automated access, so time to beat comes from IGDB.
 games into `<ROM folder>/<system>` once you press Import. Turn on **Keep the originals** to copy instead. It never replaces a file.
 Files it can't identify, such as arcade zips, wait for you to choose a system.
 
-The first game of a system, and the first PC port, also add a folder to Home. Turn this off with **Settings > Library & Data > Automatic folders**.
+Every system you have games for, and your PC ports, get a folder on Home. Turn this off with **Settings > Library & Data > Automatic folders**.
 A folder you delete does not come back.
 
 ## Sort Downloads
@@ -83,6 +84,9 @@ Chrysalis does not provide BIOS files, firmware or decryption keys. Those have t
 A folder with `code`, `content` and `meta` counts as one game, wherever it lies in a watched folder. The name comes from `meta.xml`.
 Virtual Console games come in the same package. They are listed under their own system (NES, SNES, N64, DS, GBA, TurboGrafx-16 or Wii).
 Cemu runs them, except Wii games, which need Dolphin.
+Turn on **Settings > Library & Data > Original games instead of Virtual Console** to take the ROM out of NES, SNES, N64, DS, GBA and TurboGrafx-16
+packages and play it in the emulator you use for that system. The ROMs go to `originals` in the data folder, and the packages are not changed.
+Famicom Disk, TurboGrafx CD and S-DD1 games stay in Cemu. Saves do not carry over. A game you renamed keeps the way it starts.
 Updates and DLC are left out, because Cemu has to install them: **File > Install game title, update or DLC**.
 
 ## Recomps

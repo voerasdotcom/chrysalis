@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "chrysalis"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -404,6 +404,7 @@ dependencies = [
  "glyphon",
  "image",
  "log",
+ "md-5",
  "pollster",
  "regex",
  "ring",

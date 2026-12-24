@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 pub mod archive;
 pub mod downloads;
 pub mod emulators;
+pub mod originals;
 pub mod import;
 pub mod epic;
 pub mod gog;

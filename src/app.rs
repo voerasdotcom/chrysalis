@@ -209,7 +209,10 @@ impl App {
         self.db.run(move |db, out| { out.report(what, f(db)); publish(db, out, z) });
     }
 
-    fn rescan(&mut self) {
+    fn rescan(&mut self) { self.scan(false) }
+
+    /// `tell`: name the games that cannot be converted.
+    fn scan(&mut self, tell: bool) {
         let (mut cfg, dir, z, cancel) = (self.ctx.cfg.clone(), self.paths.dir.clone(), self.zooms(), self.cancel.clone());
         cancel.store(false, Relaxed);
         self.heavy.run(move |db, out| {
@@ -222,11 +225,15 @@ impl App {
             out.send(Ev::Platforms(platforms.clone()));
             let r = (|| {
                 let roots = db.watched_roots()?;
-                let scan = library::scan_all(&cfg, &roots, &platforms, &mut |s| out.send(Ev::Busy(Some((s.into(), None)))));
-                errors.extend(scan.errors);
-                let had = kinds(db)?;
+                let mut scan = library::scan_all(&cfg, &roots, &platforms, &mut |s| out.send(Ev::Busy(Some((s.into(), None)))));
+                errors.append(&mut scan.errors);
+                if cfg.original_roms {
+                    let failed = library::originals::apply(&mut scan.found, &platforms, &cfg, &dir.join("originals"), &|s| out.send(Ev::Busy(Some((s, None)))));
+                    // Said once. Later scans would only repeat it.
+                    if tell && !failed.is_empty() { errors.push(format!("Still played in Cemu: {}", failed.join("  ·  "))) }
+                }
                 db.upsert_scan(&scan.found, &scan.scanned, &scan.under)?;
-                if cfg.auto_folders { new_folders(db, &platforms, &had)? }
+                if cfg.auto_folders { auto_folders(db, &platforms)? }
                 Ok(())
             })();
             out.report("Scan failed", r);
@@ -247,13 +254,14 @@ impl App {
         let l = &g.launch;
         let no_core = matches!(&l.args[..], [flag, core, ..] if flag == "-L" && !Path::new(core).exists());
         if g.source == Source::Rom && (no_core || matches!(l.target, LaunchTarget::Shell(_))) {
-            let used = [library::wiiu::runs_on(&g.platform, Path::new(&g.source_key)).to_owned()].into();
+            let used = [library::wiiu::runs_on(&g.platform, &g.launch).to_owned()].into();
             let offers = library::emulators::missing(&self.ctx.platforms, &used, &self.ctx.cfg, Path::is_file);
             if offers.iter().any(|o| o.get != library::emulators::Get::Nothing) { self.stack.push(Box::new(menus::emulators(offers))); return }
         }
         self.cancel.store(true, Relaxed);
         self.ctx.playing = Some(id);
-        self.toast(format!("Starting {}", g.title), false);
+        let hint = GameButton::ALL.iter().find(|b| b.0 == self.ctx.cfg.game_button).filter(|b| b.0.mask() != 0).map(|b| format!(". {} to pause or close it", b.1));
+        self.toast(format!("Starting {}{}", g.title, hint.unwrap_or_default()), false);
         let (out, path, track) = (self.out.clone(), self.paths.db(), self.ctx.cfg.playtime_tracking);
         let (button, awake) = (self.menu_button.clone(), self.awake.clone());
         let spawned = std::thread::Builder::new().name("session".into()).spawn(move || {
@@ -313,7 +321,7 @@ impl App {
             self.os.run(move |_, out| { out.report("Can't change startup", sys::desktop::set_start_with_windows(on)); });
         }
         // ROM launch commands are resolved during a scan.
-        if new.setup_done && (&old.emulators, &old.players) != (&new.emulators, &new.players) { self.rescan() }
+        if new.setup_done && ((&old.emulators, &old.players) != (&new.emulators, &new.players) || (old.auto_folders, old.original_roms) != (new.auto_folders, new.original_roms)) { self.scan(new.original_roms && !old.original_roms) }
         if old.picnic_dirs != new.picnic_dirs { self.heavy.run(move |db, out| shots(db, &new, out)) }
     }
 
@@ -362,7 +370,7 @@ impl App {
                     look_for_bloat(out, &dir);
                 }) }
                 AppCmd::MissingEmulators => {
-                    let used = self.ctx.games.iter().filter(|g| g.source == Source::Rom && !g.missing).map(|g| library::wiiu::runs_on(&g.platform, Path::new(&g.source_key)).to_owned()).collect();
+                    let used = self.ctx.games.iter().filter(|g| g.source == Source::Rom && !g.missing).map(|g| library::wiiu::runs_on(&g.platform, &g.launch).to_owned()).collect();
                     let (platforms, cfg) = (self.ctx.platforms.clone(), self.ctx.cfg.clone());
                     self.os.run(move |_, out| out.send(Ev::MissingEmulators(library::emulators::missing(&platforms, &used, &cfg, Path::is_file))));
                 }
@@ -593,25 +601,12 @@ fn install_emulators(out: &Out, offers: &[library::emulators::Offer], retroarch:
     Ok(())
 }
 
-/// Smart folders that the library could fill: one per system with ROMs, and one for ports. Missing games count too.
-fn kinds(db: &Db) -> Result<Vec<SmartRule>> {
-    let mut out = vec![];
-    for g in db.games()? {
-        let rule = match g.source { Source::Rom => SmartRule::Platform(g.platform), Source::Port => SmartRule::Source(Source::Port), _ => continue };
-        if !out.contains(&rule) { out.push(rule) }
-    }
-    Ok(out)
-}
-
-/// Only for what was not in the library before (`had`), so a deleted folder does not come back.
-fn new_folders(db: &Db, platforms: &[library::platforms::Platform], had: &[SmartRule]) -> Result<()> {
-    let folders = db.folders()?;
-    for rule in kinds(db)?.into_iter().filter(|r| !had.contains(r) && !folders.iter().any(|f| f.rule.as_ref() == Some(r))) {
-        let (name, color) = match &rule {
-            SmartRule::Platform(id) => { let Some(p) = platforms.iter().find(|p| p.id == *id) else { continue }; (p.name.as_str(), p.color.as_str()) }
-            _ => ("Ports & Recomps", "dawn"),
-        };
-        db.add_folder(name, color, None, Some(&rule))?;
+/// A folder for every system with ROMs, and one for ports.
+fn auto_folders(db: &Db, platforms: &[library::platforms::Platform]) -> Result<()> {
+    let games: Vec<Game> = db.games()?.into_iter().filter(|g| !g.missing).collect();
+    if games.iter().any(|g| g.source == Source::Port) { db.add_auto_folder("Ports & Recomps", "dawn", &SmartRule::Source(Source::Port))? }
+    for p in platforms.iter().filter(|p| games.iter().any(|g| g.source == Source::Rom && g.platform == p.id)) {
+        db.add_auto_folder(&p.name, &p.color, &SmartRule::Platform(p.id.clone()))?;
     }
     Ok(())
 }
@@ -867,15 +862,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_new_systems_get_a_folder() {
+    fn every_system_gets_a_folder_once() {
         let mut db = Db::memory().unwrap();
         let platforms = library::platforms::load(Path::new("/nonexistent")).0;
         let mut scan = |found: &[(Source, &str)]| {
             let found: Vec<Found> = found.iter().map(|(source, platform)| Found { source: *source, source_key: format!("/r/{platform}"), title: "T".into(), platform: (*platform).into(),
                 install_dir: None, launch: LaunchSpec { target: LaunchTarget::Exe("x".into()), args: vec![], cwd: None, pre: None, post: None, track_dir: None } }).collect();
-            let had = kinds(&db).unwrap();
             db.upsert_scan(&found, &[Source::Rom, Source::Port], &["/r".into()]).unwrap();
-            new_folders(&db, &platforms, &had).unwrap();
+            auto_folders(&db, &platforms).unwrap();
             let folders = db.folders().unwrap();
             if let Some(f) = folders.iter().find(|f| f.name == "Nintendo 64") { db.delete_folder(f.id).unwrap() }
             folders.into_iter().map(|f| f.name).collect::<Vec<_>>()

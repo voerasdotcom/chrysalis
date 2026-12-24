@@ -66,6 +66,15 @@ fn with_media(ctx: &Ctx, title: impl Into<String>) -> Menu {
     m
 }
 
+/// `open` shows the question: on top of the menu, or in its place.
+fn exits(m: &mut Menu, title: String, open: fn(Box<dyn Screen>) -> Nav) {
+    let t = title.clone();
+    m.add(Icon::Close, "Exit game", move |_| open(Box::new(Confirm::new(format!("Exit {t}?"),
+        vec!["Asks the game to close, like its own close button.".into(), "Save first: not every game does that by itself.".into()], "Exit game", AppCmd::CloseGame { force: false }))));
+    m.row(Row::new("Force exit", Value::Danger).icon(Icon::Warning), move |_| open(Box::new(Confirm::new(format!("Force {title} to close?"),
+        vec!["For a game that no longer responds.".into(), "Progress since your last save is lost.".into()], "Force exit", AppCmd::CloseGame { force: true }))));
+}
+
 /// Opened by holding a button during a game.
 pub fn in_game(ctx: &Ctx, id: GameId) -> Menu {
     let game = ctx.game(id);
@@ -75,11 +84,7 @@ pub fn in_game(ctx: &Ctx, id: GameId) -> Menu {
     m.add(Icon::Play, "Resume game", |ctx| { ctx.send(AppCmd::ResumeGame); Nav::Pop });
     m.add(Icon::Gamepad, "Controller settings", move |ctx| Nav::Push(Box::new(controller(ctx, id))));
     m.add(Icon::Sun, "Quick Settings", |_| Nav::Push(Box::new(chrome::QuickSettings::default())));
-    let t = title.clone();
-    m.add(Icon::Close, "Exit game", move |_| Nav::Push(Box::new(Confirm::new(format!("Exit {t}?"),
-        vec!["Asks the game to close, like its own close button.".into(), "Save first: not every game does that by itself.".into()], "Exit game", AppCmd::CloseGame { force: false }))));
-    m.row(Row::new("Force exit", Value::Danger).icon(Icon::Warning), move |_| Nav::Push(Box::new(Confirm::new(format!("Force {title} to close?"),
-        vec!["For a game that no longer responds.".into(), "Progress since your last save is lost.".into()], "Force exit", AppCmd::CloseGame { force: true }))));
+    exits(&mut m, title, Nav::Push);
     m
 }
 
@@ -140,7 +145,10 @@ pub fn recomps(projects: Vec<Project>) -> Menu {
 
 pub fn start(ctx: &Ctx) -> Menu {
     let mut m = with_media(ctx, "Menu");
-    if ctx.playing.is_some() { m.cmd(Icon::Gamepad, "Current game", AppCmd::GameMenu) }
+    if let Some(id) = ctx.playing {
+        m.cmd(Icon::Gamepad, "Current game", AppCmd::GameMenu);
+        exits(&mut m, ctx.game(id).map_or("the game".into(), |g| g.title.clone()), Nav::Replace);
+    }
     m.add(Icon::Desktop, "Exit to Desktop", |ctx| { ctx.send(AppCmd::ExitToDesktop { close: false }); Nav::Pop });
     m.add(Icon::Sun, "Quick Settings", |_| Nav::Replace(Box::new(chrome::QuickSettings::default())));
     m.add(Icon::Edit, "Edit Grid", |ctx| { ctx.grid_req = Some(GridReq::Edit); Nav::Home });
@@ -245,6 +253,7 @@ fn shared(m: &mut Menu, ids: Vec<GameId>, folder: Option<i64>) {
 pub fn game(id: GameId, folder: Option<i64>, ctx: &Ctx) -> Menu {
     let Some(g) = ctx.game(id).cloned() else { return Menu::new("Options") };
     let mut m = Menu::new("Options");
+    if ctx.playing == Some(id) { exits(&mut m, g.title.clone(), Nav::Replace) }
     shared(&mut m, vec![id], folder);
     if g.hidden { m.acts.pop(); m.rows.pop(); m.cmd(Icon::Lock, "Show again", AppCmd::SetHidden(vec![id], false)) }
     m.cmd(Icon::Chip, "Search for a recomp", AppCmd::FindRecomp(g.title.clone()));
@@ -408,6 +417,23 @@ mod tests {
         c.status.media = None;
         assert!(go(Action::A, &mut c).0.is_empty(), "nothing to play");
         assert!(go(Action::Move(Dir::Left, false), &mut c).0.is_empty());
+    }
+    #[test]
+    fn a_running_game_can_be_closed_from_the_launcher() {
+        let mut c = crate::ui::home::tests::ctx(3);
+        let id = c.games[0].id;
+        let row = |m: &Menu| m.rows.iter().position(|r| r.title == "Exit game");
+        assert!(row(&start(&c)).is_none() && row(&game(id, None, &c)).is_none());
+        c.playing = Some(id);
+        assert!(row(&game(c.games[1].id, None, &c)).is_none(), "another game");
+        for mut m in [start(&c), game(id, None, &c)] {
+            m.list.sel = row(&m).unwrap();
+            let Nav::Replace(mut ask) = m.handle(Action::A, &mut c) else { panic!("asks first") };
+            ask.handle(Action::Move(Dir::Right, false), &mut c);
+            c.cmds.clear();
+            ask.handle(Action::A, &mut c);
+            assert!(c.cmds.iter().any(|x| matches!(x, AppCmd::CloseGame { force: false })));
+        }
     }
     #[test]
     fn args_round_trip() {

@@ -243,14 +243,14 @@ fn roms_in(dir: &Path, p: &Platform, platforms: &[Platform], skip: &[String], cf
 /// Updates and DLC are not games.
 fn packaged(t: wiiu::Title, platforms: &[Platform], cfg: &Config) -> Option<Found> {
     if t.extra.is_some() { return None }
-    let runner = by_folder(platforms, wiiu::runs_on(t.system, &t.rpx))?;
+    let runner = by_folder(platforms, if t.system == "wii" { "wii" } else { "wiiu" })?;
     let mut found = rom(&t.start, t.name, runner, cfg);
     found.source_key = t.rpx.to_string_lossy().into_owned();
     found.platform = by_folder(platforms, t.system)?.id.clone();
     Some(found)
 }
 
-fn rom(path: &Path, title: String, p: &Platform, cfg: &Config) -> Found {
+pub(super) fn rom(path: &Path, title: String, p: &Platform, cfg: &Config) -> Found {
     // Without a configured emulator the file is left to whatever Windows associates with it.
     let launch = platforms::launch_for(p, path, cfg).unwrap_or_else(|_| LaunchSpec {
         target: LaunchTarget::Shell(path.to_string_lossy().into_owned()), args: vec![], cwd: None, pre: None, post: None, track_dir: None });

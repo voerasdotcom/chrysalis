@@ -116,6 +116,10 @@ fn main() {
     st.shot("info_log_light", &mut l, &mut [Box::new(info::Info::new(id, None))], &[Action::Rb]);
     let m = Box::new(menus::start(&c));
     st.shot("menu", &mut c, &mut [home(), m], &[]);
+    c.playing = Some(id);
+    let m = Box::new(menus::start(&c));
+    st.shot("menu_playing", &mut c, &mut [home(), m], &[]);
+    c.playing = None;
     st.shot("quick", &mut c, &mut [home(), Box::new(chrome::QuickSettings::default())], &mv(Dir::Down, 1));
     st.shot("search", &mut c, &mut [home(), Box::new(menus::Search::new())], &[Action::Char('o'), Action::Char('n')]);
     for i in 0..6 { st.shot(&format!("settings_{i}"), &mut c, &mut [Box::new(settings::Settings::default())], &(0..i).flat_map(|_| [vec![Action::Move(Dir::Down, true); 12], vec![Action::A]].concat()).collect::<Vec<_>>()) }

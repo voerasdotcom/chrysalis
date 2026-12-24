@@ -1,6 +1,7 @@
 //! Unpacked Wii U games: a folder with `code` (the program), `content` and `meta`.
 //! Virtual Console games come in the same package, but belong to the system they were made for.
 use super::{read_text, watched::{clean_title, extension}, xbox::{element, unescape}};
+use crate::model::{LaunchSpec, LaunchTarget};
 use std::path::{Path, PathBuf};
 
 pub struct Title {
@@ -12,6 +13,8 @@ pub struct Title {
     /// What the emulator opens.
     pub start: PathBuf,
     pub name: String,
+    /// Title id in lower case, or empty.
+    pub id: String,
     /// "update" or "DLC": nothing to play by itself.
     pub extra: Option<&'static str>,
 }
@@ -39,8 +42,11 @@ fn system(content: &Path, rpx: &Path) -> &'static str {
     match name.strip_prefix("WUP-").filter(|c| c.len() == 4).and_then(|c| c.chars().next()) { Some('F') => "nes", Some('J') => "snes", _ => "wiiu" }
 }
 
-/// The platform whose emulators start `file`, a game of `platform`. Cemu runs all of these packages except Wii discs.
-pub fn runs_on<'a>(platform: &'a str, file: &Path) -> &'a str { if extension(file) == "rpx" && platform != "wii" { "wiiu" } else { platform } }
+/// The platform whose emulators `launch` needs, for a game of `platform`. Cemu runs all of these packages except Wii discs.
+pub fn runs_on<'a>(platform: &'a str, launch: &LaunchSpec) -> &'a str {
+    let file = match &launch.target { LaunchTarget::Shell(s) => Some(s), LaunchTarget::Exe(_) => launch.args.last(), LaunchTarget::Aumid(_) => None };
+    if file.is_some_and(|f| extension(Path::new(f)) == "rpx") { "wiiu" } else { platform }
+}
 
 pub fn read(dir: &Path) -> Option<Title> {
     let code = dir.join("code");
@@ -59,7 +65,7 @@ pub fn read(dir: &Path) -> Option<Title> {
     let content = dir.join("content");
     let system = system(&content, &rpx);
     let start = if system == "wii" { content.join(WII_DISC) } else { rpx.clone() };
-    Some(Title { dir: dir.into(), rpx, system, start, name, extra })
+    Some(Title { dir: dir.into(), id, rpx, system, start, name, extra })
 }
 
 /// The game a file in a `code` folder belongs to.

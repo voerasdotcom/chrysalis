@@ -73,7 +73,7 @@ enum Page { #[default] Top, Root(PathBuf), /// None = the noise list, else that 
 enum Key {
     Info, Theme, Mode, Accent, ImportTheme, Wallpaper, ClearWallpaper, Rows, Cols, PageMode, Style, Labels, Split,
     Material, Blur, Refraction, Tint, Highlight, Rim, GlassTiles, SfxVol, MusicVol, CornerHints, Backdrop,
-    Store(usize), Root(PathBuf), Missing, Downloads, AddRoot, Noise, Emulators, Players, Rescan, ScrapeMissing, ScrapeAll, AutoFolders, ShowHidden,
+    Store(usize), Root(PathBuf), Missing, Downloads, AddRoot, Noise, Emulators, Players, Rescan, ScrapeMissing, ScrapeAll, AutoFolders, Originals, ShowHidden,
     RootMode, RootPlatform, RootIgnore, RootRemove, Pattern(usize), AddPattern, Emulator(String), Player(String),
     Secret(&'static str, &'static str),
     Profile, Watt(usize), ApplyWatts, CpuBoost, FanPage, FanPoint(usize, bool), ApplyFan, LedMode, LedColor, LedBright, LedSync,
@@ -226,7 +226,8 @@ impl Settings {
                     add(Row::new("Rescan", Value::None).icon(Icon::Refresh), Key::Rescan);
                     add(Row::new("Scrape missing", Value::None).detail("Fetch artwork and details that are missing").icon(Icon::Download), Key::ScrapeMissing);
                     add(Row::new("Force all", Value::Danger).detail("Fetch everything again"), Key::ScrapeAll);
-                    add(toggle("Automatic folders", c.auto_folders).detail("Adds a folder to Home for each new system").icon(Icon::Folder), Key::AutoFolders);
+                    add(toggle("Automatic folders", c.auto_folders).detail("Adds a folder to Home for each system you have games for").icon(Icon::Folder), Key::AutoFolders);
+                    add(toggle("Original games instead of Virtual Console", c.original_roms).detail("Runs the ROM in a normal emulator. Cemu saves don't carry over").icon(Icon::Cartridge), Key::Originals);
                     add(toggle("Show Hidden Games", c.show_hidden), Key::ShowHidden);
                 }
                 2 => for (name, label) in SECRETS {
@@ -380,6 +381,7 @@ impl Settings {
                 }
             }
             Key::AutoFolders => ctx.config(|c| c.auto_folders = !c.auto_folders),
+            Key::Originals => ctx.config(|c| c.original_roms = !c.original_roms),
             Key::ShowHidden => ctx.config(|c| c.show_hidden = !c.show_hidden),
             Key::RootMode | Key::RootPlatform | Key::RootIgnore | Key::RootRemove => {
                 let Page::Root(path) = self.page.clone() else { return Nav::Stay };

@@ -12,7 +12,7 @@ fn is_rom_root(r: &WatchedRoot) -> bool { r.rule.mode == ScanMode::RomPlatform &
 
 pub(super) fn rom_row(i: &Item, ctx: &Ctx) -> Row {
     let system = i.system.as_ref().and_then(|s| ctx.platforms.iter().find(|p| &p.id == s));
-    let runner = i.system.as_ref().and_then(|s| ctx.platforms.iter().find(|p| p.id == crate::library::wiiu::runs_on(s, &i.main)));
+    let runner = i.system.as_ref().and_then(|s| ctx.platforms.iter().find(|p| p.id == if s != "wii" && i.main.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpx")) { "wiiu" } else { s.as_str() }));
     let file = i.main.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     let detail = match (&i.problem, system) {
         (Some(p), _) => p.clone(),
