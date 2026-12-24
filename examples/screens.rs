@@ -173,6 +173,19 @@ fn main() {
         let m = Box::new(menus::in_game(&c, id));
         st.shot("game_exit", &mut c, &mut [home(), m], &mv(Dir::Down, 3));
     }
+    {
+        use chrysalis::library::{emulators::missing, platforms, recomp::{Origin, Project}};
+        let mut c = fresh(&|_| {});
+        let all = platforms::load(std::path::Path::new("/nonexistent")).0;
+        let used = ["wiiu", "ps2", "snes", "nes", "gc", "wii", "switch"].map(String::from).into();
+        let offers = missing(&all, &used, &Default::default(), |_| false);
+        st.shot("missing_emulators", &mut c, &mut [home(), Box::new(menus::emulators(offers.clone()))], &[]);
+        let mut m = menus::emulators(offers);
+        if let Nav::Replace(confirm) = m.handle(Action::A, &mut c) { st.shot("missing_confirm", &mut c, &mut [home(), confirm], &[]) }
+        let project = |t: &str, r: &str, origin| Project { title: t.into(), repo: r.into(), origin };
+        let m = menus::recomps(vec![project("2 Ship 2 Harkinian", "2ship2harkinian/2ship2harkinian", Origin::Known), project("SomeRecomp", "someone/SomeRecomp", Origin::Listed)]);
+        st.shot("recomps", &mut c, &mut [home(), Box::new(m)], &[]);
+    }
     st.shot("start_menu", &mut fresh(&|_| {}), &mut [Box::new(menus::start(&fresh(&|_| {})))], &mv(Dir::Down, 7));
     for i in 0..8 { st.shot(&format!("wizard_{i}"), &mut c, &mut [Box::new(wizard::Wizard::default())], &(0..i).flat_map(|_| [vec![Action::Move(Dir::Down, true); 12], vec![Action::A]].concat()).collect::<Vec<_>>()) }
 }

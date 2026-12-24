@@ -52,6 +52,10 @@ pub enum AppCmd {
     RiceApply(sys::rice::Options), RiceRestore,
     /// Look for apps and taskbar buttons to clean up; the answer arrives as `Ctx::optimize`.
     CheckUpdate, InstallUpdate,
+    /// Look for emulators the library needs; the answer opens a menu.
+    MissingEmulators, InstallEmulators(Vec<crate::library::emulators::Offer>),
+    /// Look for native ports of a game by title; opens the project, or a menu when there are several.
+    FindRecomp(String),
     GameMenu, ResumeGame, CloseGame { force: bool },
     OptimizeScan, Optimize(sys::optimize::Choice),
     Rescan,

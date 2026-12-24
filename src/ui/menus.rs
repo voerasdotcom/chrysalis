@@ -1,5 +1,6 @@
 //! Start menu, item menus, search, and small prompts.
 use super::{keyboard::*, kit::*, *};
+use crate::library::{emulators::{Get, Offer}, recomp::{Origin, Project}};
 use crate::{config::{GameButton, Sort}, gfx::{draw::*, icons::Icon}, sys::{hardware::{Change, PadMode}, status::{MediaKey, Set}}};
 
 type Act = Box<dyn FnMut(&mut Ctx) -> Nav>;
@@ -99,6 +100,40 @@ fn controller(ctx: &Ctx, id: GameId) -> Menu {
     // Steam's own layout editor, for games Steam starts.
     if let Some(LaunchTarget::Shell(s)) = ctx.game(id).map(|g| &g.launch.target) && let Some(app) = s.strip_prefix("steam://rungameid/") {
         m.cmd(Icon::Edit, "Steam controller layout", AppCmd::OpenUri(format!("steam://controllerconfig/{app}")));
+    }
+    m
+}
+
+/// Emulators the library needs. Nothing is downloaded before the user confirms.
+pub fn emulators(offers: Vec<Offer>) -> Menu {
+    let mut m = Menu::new("Missing emulators");
+    let ask = |v: Vec<Offer>| move |_: &mut Ctx| {
+        let mut lines: Vec<String> = v.iter().map(|o| {
+            let what = match &o.get { Get::Install { program: false, cores } => format!("{} cores: {}", o.name, cores.join(", ")), _ => o.name.clone() };
+            if o.note.is_empty() { what } else { format!("{what}: {}", o.note.replacen("Needs", "needs", 1)) }
+        }).collect();
+        lines.push("Downloads come from each project's official releases.".into());
+        Nav::Replace(Box::new(Confirm::new("Install these emulators?", lines, "Install", AppCmd::InstallEmulators(v.clone()))))
+    };
+    let all: Vec<Offer> = offers.iter().filter(|o| matches!(o.get, Get::Install { .. })).cloned().collect();
+    if all.len() > 1 { m.row(Row::new(format!("Install all {}", all.len()), Value::Chevron).icon(Icon::Download), ask(all)) }
+    for o in offers {
+        let row = Row::new(o.name.as_str(), Value::None).icon(Icon::Cartridge);
+        match o.get {
+            Get::Install { .. } => m.row(row.detail(format!("For {}", o.systems.join(", "))), ask(vec![o])),
+            Get::Page(url) => m.row(row.icon(Icon::Desktop).detail("Opens its website. Then use Sort Downloads"), move |ctx| { ctx.send(AppCmd::OpenUri(url.into())); Nav::Pop }),
+            Get::Nothing => m.row(Row::new(o.name.as_str(), Value::None).icon(Icon::Cartridge).detail("Set its emulator in Settings").enabled(false), |_| Nav::Stay),
+        }
+    }
+    if m.rows.is_empty() { m.row(Row::new("Nothing is missing", Value::None).icon(Icon::Check).enabled(false), |_| Nav::Stay) }
+    m
+}
+
+pub fn recomps(projects: Vec<Project>) -> Menu {
+    let mut m = Menu::new("Possible recomps");
+    for p in projects {
+        let detail = match p.origin { Origin::Known => p.repo.clone(), Origin::Listed => format!("From recomplauncher.com  ·  {}", p.repo), Origin::Search(stars) => format!("{stars} stars, not checked  ·  {}", p.repo) };
+        m.row(Row::new(p.title.as_str(), Value::None).icon(if p.origin == Origin::Known { Icon::Check } else { Icon::Search }).detail(detail), move |ctx| { ctx.send(AppCmd::OpenUri(p.url())); Nav::Pop });
     }
     m
 }
@@ -212,6 +247,7 @@ pub fn game(id: GameId, folder: Option<i64>, ctx: &Ctx) -> Menu {
     let mut m = Menu::new("Options");
     shared(&mut m, vec![id], folder);
     if g.hidden { m.acts.pop(); m.rows.pop(); m.cmd(Icon::Lock, "Show again", AppCmd::SetHidden(vec![id], false)) }
+    m.cmd(Icon::Chip, "Search for a recomp", AppCmd::FindRecomp(g.title.clone()));
     let edit = |g: &Game, f: fn(&mut Game, String)| { let g = g.clone(); move |s: String, ctx: &mut Ctx| { let mut g = g.clone(); f(&mut g, s); ctx.send(AppCmd::EditGame { id: g.id, title: g.title, launch: g.launch }) } };
     let (e, t) = (edit(&g, |g, s| if !s.trim().is_empty() { g.title = s.trim().into() }), g.title.clone());
     m.add(Icon::Edit, "Rename", move |_| Nav::Replace(Box::new(Prompt::new("Title", &t, e.clone()))));

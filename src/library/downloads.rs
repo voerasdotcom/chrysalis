@@ -118,7 +118,7 @@ pub fn plan(places: Places, platforms: &[Platform], known: &[String], roots: &[W
 }
 
 /// Titles hold characters Windows does not allow in folder names.
-fn folder_name(title: &str) -> String {
+pub(super) fn folder_name(title: &str) -> String {
     let s: String = title.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c }).collect();
     s.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches('.').to_owned()
 }
@@ -154,7 +154,7 @@ pub fn place(p: &Program, places: &Places) -> Result<Option<PathBuf>> {
     Ok(match p.kind { Kind::Emulator(_) => emulator_in(&watched::files_in(&to)?).map(|e| e.2.clone()), Kind::Port => None })
 }
 
-fn copy_dir(from: &Path, to: &Path) -> Result<()> {
+pub(super) fn copy_dir(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
     for e in fs::read_dir(from)? {
         let e = e?;
@@ -193,7 +193,7 @@ fn is_note(p: &Path) -> bool { matches!(watched::extension(p).as_str(), "txt" | 
 pub fn spent_folders(plan: &Plan) -> Vec<PathBuf> {
     let mut out = std::collections::BTreeSet::new();
     for was in plan.roms.iter().filter(|r| r.system.is_some()).map(|r| &r.main).chain(plan.programs.iter().map(|p| &p.from)).filter(|p| !p.exists()) {
-        let above = was.ancestors().skip(1).take_while(|d| within(d, &plan.places.from) && !within(&plan.places.from, d));
+        let above = was.ancestors().skip(1).skip_while(|d| !d.exists()).take_while(|d| within(d, &plan.places.from) && !within(&plan.places.from, d));
         if let Some(d) = above.take_while(|d| only_notes(d)).last() { out.insert(d.to_path_buf()); }
     }
     out.into_iter().collect()
@@ -290,15 +290,20 @@ mod tests {
     fn only_emptied_folders_are_spent() {
         let (_t, p) = setup();
         let dl = &p.from;
+        for f in ["Wii/Game/code/a.rpx", "Wii/Game/content/x/rom.nes", "Wii/Game/meta/meta.xml"] { put(dl.join(f), b"data") }
         for f in ["Pack/One/one.nes", "Pack/Two/two.nes", "Mixed/In/three.nes", "Failed/four.nes", "loose.nes"] { put(dl.join(f), NES) }
         put(dl.join("Pack/One/site.nfo"), b"visit us");
         put(dl.join("Mixed/holiday.jpg"), b"private");
         put(dl.join("Untouched/readme.txt"), b"mine");
         let plan = plan(p.clone(), &platforms::load(Path::new("/nonexistent")).0, &[], &[], &BTreeMap::new()).unwrap();
-        assert_eq!(plan.roms.len(), 5);
-        assert!(spent_folders(&plan).is_empty(), "nothing was moved yet");
-        for r in plan.roms.iter().filter(|r| !r.main.ends_with("four.nes")) { fs::remove_file(&r.main).unwrap() }
-        assert_eq!(spent_folders(&plan), [dl.join("Mixed/In"), dl.join("Pack")]);
+        assert_eq!(plan.roms.len(), 6, "a Wii U game is one item");
+        let game = plan.roms.iter().find(|r| r.system.as_deref() == Some("wiiu")).unwrap();
+        let all = platforms::load(Path::new("/nonexistent")).0;
+        import::import(game, &p.roms, all.iter().find(|x| x.id == "wiiu").unwrap(), false).unwrap();
+        for f in ["code/a.rpx", "content/x/rom.nes", "meta/meta.xml"] { assert!(p.roms.join("wiiu/Game").join(f).is_file(), "{f}") }
+        assert_eq!(spent_folders(&plan), [dl.join("Wii")], "nothing else was moved yet");
+        for r in plan.roms.iter().filter(|r| r.main.exists() && !r.main.ends_with("four.nes")) { fs::remove_file(&r.main).unwrap() }
+        assert_eq!(spent_folders(&plan), [dl.join("Mixed/In"), dl.join("Pack"), dl.join("Wii")]);
     }
 
     #[test]

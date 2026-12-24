@@ -1,6 +1,6 @@
 //! ROM import: works out which system a file is for, then files it under `<ROM folder>/<system>/`.
 //! The file's own header decides. The extension only decides when a single system uses it.
-use super::{archive, downloads::ambiguous, norm, platforms::Platform, read_text, watched};
+use super::{archive, downloads::{ambiguous, copy_dir, folder_name}, norm, platforms::Platform, read_text, watched, wiiu};
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -274,6 +274,12 @@ pub(super) fn plan_files(mut files: Vec<PathBuf>, platforms: &[Platform], known:
     for f in files {
         if listed.contains(&norm(&f)) { continue }
         if known.contains(&norm(&f)) { out.known += 1; continue }
+        if let Some(t) = wiiu::of(&f) {
+            // The whole folder is the game, so one item stands for it.
+            if t.rpx == f { out.items.push(Item { main: f, title: t.name, system: Some("wiiu".into()), choices: vec!["wiiu".into()], unpack: false,
+                problem: t.extra.map(|x| format!("This is {}. Install it in Cemu: File > Install game title, update or DLC", if x == "DLC" { "DLC" } else { "an update" })) }) }
+            continue;
+        }
         out.items.extend(inspect(&f, platforms));
     }
     out
@@ -323,6 +329,7 @@ pub fn import(item: &Item, root: &Path, p: &Platform, keep: bool) -> Result<()> 
     let dir = system_dir(root, p);
     let mut undo = Undo::default();
     let stem = item.main.file_stem().context("no file name")?;
+    if let Some(t) = wiiu::of(&item.main) { return import_folder(&t.dir, &dir, &folder_name(&t.name), keep) }
     if item.unpack { unpack(&item.main, &dir, stem.as_ref(), &mut undo)?; undo.done = true; return Ok(()) }
 
     let listed = parts(&item.main)?;
@@ -359,6 +366,19 @@ pub fn import(item: &Item, root: &Path, p: &Platform, keep: bool) -> Result<()> 
     Ok(())
 }
 
+/// Moves or copies a game that is a whole folder.
+fn import_folder(from: &Path, dir: &Path, name: &str, keep: bool) -> Result<()> {
+    let to = dir.join(name);
+    ensure!(!name.is_empty() && !to.exists(), "{} is already there", to.display());
+    fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    if !keep && fs::rename(from, &to).is_ok() { return Ok(()) }
+    let part = archive::Staging::new(dir, name)?;
+    copy_dir(from, &part.0)?;
+    fs::rename(&part.0, &to)?;
+    if !keep { fs::remove_dir_all(from).with_context(|| format!("Imported, but the original {} could not be removed", from.display()))? }
+    Ok(())
+}
+
 fn unpack(zip: &Path, dir: &Path, stem: &Path, undo: &mut Undo) -> Result<()> {
     if ext(zip) != "zip" { return unpack_whole(zip, dir, stem, undo) }
     let mut z = archive::open_zip(zip)?;
@@ -392,13 +412,11 @@ fn unpack_whole(from: &Path, dir: &Path, stem: &Path, undo: &mut Undo) -> Result
     ensure!(!files.is_empty(), "the archive is empty");
     let target = if files.len() == 1 { dir.to_path_buf() } else { dir.join(stem) };
     ensure!(files.len() == 1 || !target.exists(), "{} is already there", target.display());
-    for f in files {
-        let to = if target == dir { dir.join(f.file_name().context("no file name")?) } else { target.join(f.strip_prefix(&part.0)?) };
-        ensure!(!to.exists(), "{} is already there", to.display());
-        undo.dir(to.parent().unwrap_or(&target))?;
-        fs::rename(&f, &to)?;
-        undo.made.push(to);
-    }
+    let [only] = files.as_slice() else { return Ok(fs::rename(&part.0, &target)?) };
+    let to = dir.join(only.file_name().context("no file name")?);
+    ensure!(!to.exists(), "{} is already there", to.display());
+    fs::rename(only, &to)?;
+    undo.made.push(to);
     Ok(())
 }
 

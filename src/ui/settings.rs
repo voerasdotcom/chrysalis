@@ -73,7 +73,7 @@ enum Page { #[default] Top, Root(PathBuf), /// None = the noise list, else that 
 enum Key {
     Info, Theme, Mode, Accent, ImportTheme, Wallpaper, ClearWallpaper, Rows, Cols, PageMode, Style, Labels, Split,
     Material, Blur, Refraction, Tint, Highlight, Rim, GlassTiles, SfxVol, MusicVol, CornerHints, Backdrop,
-    Store(usize), Root(PathBuf), Downloads, AddRoot, Noise, Emulators, Players, Rescan, ScrapeMissing, ScrapeAll, ShowHidden,
+    Store(usize), Root(PathBuf), Missing, Downloads, AddRoot, Noise, Emulators, Players, Rescan, ScrapeMissing, ScrapeAll, ShowHidden,
     RootMode, RootPlatform, RootIgnore, RootRemove, Pattern(usize), AddPattern, Emulator(String), Player(String),
     Secret(&'static str, &'static str),
     Profile, Watt(usize), ApplyWatts, CpuBoost, FanPage, FanPoint(usize, bool), ApplyFan, LedMode, LedColor, LedBright, LedSync,
@@ -218,6 +218,7 @@ impl Settings {
                         add(open(r.path.display().to_string()).detail(format!("Watched Folders  ·  {}", mode_name(r.rule.mode))).icon(Icon::Folder), Key::Root(r.path.clone()));
                     }
                     add(Row::new("Add watched folder", Value::None).detail("Watched Folders").icon(Icon::Plus), Key::AddRoot);
+                    add(open("Get missing emulators").detail("Finds and installs what your games need").icon(Icon::Cartridge), Key::Missing);
                     add(open("Sort Downloads").detail("Moves emulators, PC ports and ROMs to where Chrysalis finds them").icon(Icon::Download), Key::Downloads);
                     add(open("Noise list").detail("Files that are never games"), Key::Noise);
                     add(open("Emulators and paths").icon(Icon::Cartridge), Key::Emulators);
@@ -362,6 +363,7 @@ impl Settings {
             Key::Backdrop => ctx.config(|c| c.backdrop_follows_focus = !c.backdrop_follows_focus),
             Key::Store(i) => ctx.config(|c| if let Some(v) = [&mut c.scan_steam, &mut c.scan_xbox, &mut c.scan_epic, &mut c.scan_gog].into_iter().nth(i) { *v = !*v }),
             Key::Root(p) => self.enter(Page::Root(p)),
+            Key::Missing => ctx.send(AppCmd::MissingEmulators),
             Key::Downloads => return Nav::Push(Box::new(downloads::Downloads::default())),
             Key::AddRoot => ctx.send(AppCmd::PickFolder("watched")),
             Key::Noise => self.enter(Page::Patterns(None)),

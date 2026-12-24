@@ -124,7 +124,8 @@ pub fn draw_row(dl: &mut DrawList, ctx: &Ctx, c: Rect, row: &Row, sel: bool) {
     }
     let mut x = c.x + 24.;
     if let Some(i) = row.icon { dl.icon(Rect::new(x, c.y + c.h / 2. - 20., 40., 40.), i, t.icon.alpha(dim)); x += 62. }
-    let text_w = c.w * 0.62 - (x - c.x);
+    // Room for whatever stands on the right.
+    let text_w = match row.value { Value::None | Value::Danger => c.w - 24., Value::Chevron => c.w - 70., _ => c.w * 0.62 } - (x - c.x);
     let color = if row.value == Value::Danger { t.warning } else { t.text };
     if row.detail.is_empty() {
         dl.text(Rect::new(x, c.y, text_w, c.h), row.title.as_str(), BODY, Weight::SemiBold, color.alpha(dim), Align::Left);

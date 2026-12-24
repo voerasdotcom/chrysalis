@@ -1,5 +1,5 @@
 //! User-chosen folders: PC games, loose files and ROMs.
-use super::{noise::is_noise, norm, platforms::{self, Platform}, read_text, recomp};
+use super::{noise::is_noise, norm, platforms::{self, Platform}, read_text, recomp, wiiu};
 use crate::{config::Config, model::*};
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
@@ -37,8 +37,10 @@ fn walk(dir: &Path, depth: u32, limit: usize) -> Result<(Vec<Entry>, bool)> {
             here.push(Entry { path: e.path(), name, depth: level, size, is_dir: kind.is_dir() });
         }
         here.sort_by(|a, b| a.name.cmp(&b.name));
+        // The data of an unpacked Wii U game is thousands of files, some with ROM names. Only its program counts.
+        let wiiu = here.iter().any(|e| e.is_dir && e.name.eq_ignore_ascii_case("code")) && wiiu::read(&dir).is_some();
         for e in &here {
-            if e.is_dir && level < depth { queue.push_back((e.path.clone(), level + 1)) }
+            if e.is_dir && level < depth && (!wiiu || e.name.eq_ignore_ascii_case("code")) { queue.push_back((e.path.clone(), level + 1)) }
         }
         out.append(&mut here);
     }
@@ -143,11 +145,14 @@ fn subfolder_game(dir: &Path, folder: &str, rule: &WatchRule, skip: &[String]) -
     Ok(Some(found(Source::Local, title(), launch, track)))
 }
 
-fn per_subfolder(root: &WatchedRoot, skip: &[String]) -> Result<Vec<Found>> {
+fn per_subfolder(root: &WatchedRoot, skip: &[String], platforms: &[Platform], cfg: &Config) -> Result<Vec<Found>> {
     let (entries, cut) = walk(&root.path, 0, ROOT_ENTRIES)?;
     ensure!(!cut, "too many items in {}", root.path.display());
     let mut out = vec![];
     for e in entries.iter().filter(|e| e.is_dir && !is_noise(&e.name, skip)) {
+        let had = out.len();
+        wiiu_in(&e.path, 0, platforms, cfg, &mut out);
+        if out.len() > had { continue }
         match subfolder_game(&e.path, &e.name, &root.rule, skip) {
             Ok(found) => out.extend(found),
             Err(e) => log::warn!("{e:#}"),
@@ -218,18 +223,34 @@ fn roms_in(dir: &Path, p: &Platform, skip: &[String], cfg: &Config, out: &mut Ve
         .collect();
     for e in entries {
         if e.is_dir || is_noise(&e.name, skip) || !accepts(p, &e.path) || hidden.contains(&norm(&e.path)) { continue }
+        if let Some(t) = wiiu::of(&e.path) {
+            if t.rpx == e.path && t.extra.is_none() { out.push(rom(&e.path, t.name, p, cfg)) }
+            continue;
+        }
         let boot = p.id == "ps3" && e.name.eq_ignore_ascii_case("EBOOT.BIN");
         // Disc folders are named after the game: Name/PS3_GAME/USRDIR/EBOOT.BIN
         let named = if boot {
             e.path.ancestors().skip(1).filter_map(Path::file_name).find(|n| !n.eq_ignore_ascii_case("USRDIR") && !n.eq_ignore_ascii_case("PS3_GAME"))
         } else { e.path.file_stem() };
-        let title = clean_title(&named.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), true);
-        // Without a configured emulator the file is left to whatever Windows associates with it.
-        let launch = platforms::launch_for(p, &e.path, cfg).unwrap_or_else(|_| LaunchSpec {
-            target: LaunchTarget::Shell(e.path.to_string_lossy().into_owned()), args: vec![], cwd: None, pre: None, post: None, track_dir: None });
-        out.push(Found { source: Source::Rom, source_key: e.path.to_string_lossy().into_owned(), title, platform: p.id.clone(), launch, install_dir: None });
+        out.push(rom(&e.path, clean_title(&named.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), true), p, cfg));
     }
     Ok(())
+}
+
+fn rom(path: &Path, title: String, p: &Platform, cfg: &Config) -> Found {
+    // Without a configured emulator the file is left to whatever Windows associates with it.
+    let launch = platforms::launch_for(p, path, cfg).unwrap_or_else(|_| LaunchSpec {
+        target: LaunchTarget::Shell(path.to_string_lossy().into_owned()), args: vec![], cwd: None, pre: None, post: None, track_dir: None });
+    Found { source: Source::Rom, source_key: path.to_string_lossy().into_owned(), title, platform: p.id.clone(), launch, install_dir: None }
+}
+
+/// Unpacked Wii U games say what they are, so they count wherever they lie: `dir` itself or up to `levels` folders below it.
+fn wiiu_in(dir: &Path, levels: u32, platforms: &[Platform], cfg: &Config, out: &mut Vec<Found>) {
+    if let Some(t) = wiiu::read(dir) {
+        if let Some(p) = by_folder(platforms, "wiiu").filter(|_| t.extra.is_none()) { out.push(rom(&t.rpx, t.name, p, cfg)) }
+    } else if levels > 0 && let Ok((entries, _)) = walk(dir, 0, ROOT_ENTRIES) {
+        for e in entries.iter().filter(|e| e.is_dir) { wiiu_in(&e.path, levels - 1, platforms, cfg, out) }
+    }
 }
 
 pub(super) fn by_folder<'a>(platforms: &'a [Platform], name: &str) -> Option<&'a Platform> {
@@ -248,7 +269,10 @@ fn roms(root: &WatchedRoot, skip: &[String], platforms: &[Platform], cfg: &Confi
         for e in entries.iter().filter(|e| e.is_dir) {
             // An error here fails the root, so games are not marked missing over an unreadable folder.
             if let Some(p) = by_folder(platforms, &e.name) { roms_in(&e.path, p, skip, cfg, &mut out)? }
+            else { wiiu_in(&e.path, 1, platforms, cfg, &mut out) }
         }
+        // The game folder itself was added.
+        wiiu_in(&root.path, 0, platforms, cfg, &mut out);
     }
     Ok(out)
 }
@@ -257,7 +281,7 @@ fn roms(root: &WatchedRoot, skip: &[String], platforms: &[Platform], cfg: &Confi
 pub fn scan(root: &WatchedRoot, noise: &[String], platforms: &[Platform], cfg: &crate::config::Config) -> Result<Vec<Found>> {
     let skip: Vec<String> = noise.iter().chain(&root.rule.ignore).cloned().collect();
     match root.rule.mode {
-        ScanMode::OneGamePerSubfolder => per_subfolder(root, &skip),
+        ScanMode::OneGamePerSubfolder => per_subfolder(root, &skip, platforms, cfg),
         ScanMode::Flat => flat(root, &skip),
         ScanMode::RomPlatform => roms(root, &skip, platforms, cfg),
     }
@@ -287,6 +311,30 @@ mod tests {
             ("Resident Evil 4", false, "Resident Evil 4"), ("[x]", false, "[x]")] {
             assert_eq!(clean_title(raw, rom), want, "{raw}");
         }
+    }
+
+    #[test]
+    fn unpacked_wii_u_games() {
+        let t = tempfile::tempdir().unwrap();
+        let game = |at: &str, id: &str, name: &str| {
+            for f in ["code/main.rpx", "code/other.rpx", "code/lib.rpl", "content/deep/a/b/rom.nes", "meta/iconTex.tga"] { put(t.path(), &format!("{at}/{f}"), 9) }
+            std::fs::write(t.path().join(at).join("code/cos.xml"), "<app><argstr type=\"string\">main.rpx -x</argstr></app>").unwrap();
+            std::fs::write(t.path().join(at).join("meta/meta.xml"), format!("<menu><title_id type=\"hexBinary\" length=\"8\">{id}</title_id><longname_en type=\"string\" length=\"512\">{name}</longname_en></menu>")).unwrap();
+        };
+        game("roms/Zelda [0005]", "0005000010101D00", "The Legend\nof Zelda &amp; Link");
+        game("roms/Zelda [Update]", "0005000E10101D00", "Update");
+        game("roms/Zelda [DLC]", "0005000C10101D00", "DLC");
+        game("wiiu/Kart", "000500001010EC00", "Kart");
+        game("Party [Game]", "", "");
+        put(t.path(), "project/code/main.rs", 5);
+        let (all, _) = platforms::load(Path::new("/nonexistent"));
+        let titles = |r: &WatchedRoot| { let mut v: Vec<_> = run(r, &all).into_iter().map(|f| { assert!(f.platform == "wiiu" && f.source_key.ends_with("main.rpx"), "{f:?}"); f.title }).collect(); v.sort(); v };
+        assert_eq!(titles(&root(t.path(), ScanMode::RomPlatform)), ["Kart", "Party", "The Legend of Zelda & Link"]);
+        assert_eq!(titles(&root(&t.path().join("roms"), ScanMode::OneGamePerSubfolder)), ["The Legend of Zelda & Link"]);
+        assert_eq!(titles(&root(&t.path().join("wiiu/Kart"), ScanMode::RomPlatform)), ["Kart"]);
+        let mut fixed = root(&t.path().join("roms"), ScanMode::RomPlatform);
+        fixed.rule.platform = Some("wiiu".into());
+        assert_eq!(titles(&fixed), ["The Legend of Zelda & Link"]);
     }
 
     #[test]

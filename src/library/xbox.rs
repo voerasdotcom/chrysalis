@@ -32,13 +32,13 @@ pub fn scan() -> Result<Vec<Found>> {
 pub fn scan() -> Result<Vec<Found>> { Ok(vec![]) }
 
 /// Attributes of the first `<name ...>` element and the text that follows its opening tag.
-fn element<'a>(xml: &'a str, name: &str) -> Option<(&'a str, &'a str)> {
+pub(super) fn element<'a>(xml: &'a str, name: &str) -> Option<(&'a str, &'a str)> {
     let re = Regex::new(&format!(r#"<(?:\w+:)?{name}(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?/?>"#)).ok()?;
     let m = re.find(xml)?;
     Some((m.as_str(), xml.get(m.end()..)?))
 }
 
-fn unescape(s: &str) -> String {
+pub(super) fn unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&").trim().to_owned()
 }
 

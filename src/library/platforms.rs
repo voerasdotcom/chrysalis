@@ -209,6 +209,9 @@ pub(super) fn emulator_exe(name: &str) -> Option<(&'static str, &'static str)> {
     EMULATORS.iter().find(|e| e.1.iter().any(|x| x.eq_ignore_ascii_case(name))).map(|e| (e.0, e.2[0]))
 }
 
+/// Name of the folder an emulator is installed in.
+pub(super) fn folder_of(key: &str) -> Option<&'static str> { EMULATORS.iter().find(|e| e.0 == key).map(|e| e.2[0]) }
+
 /// Looks for `<base>/<folder>/<program>`, plus Scoop's `current` link.
 fn find_in(bases: &[PathBuf]) -> BTreeMap<String, PathBuf> {
     EMULATORS.iter().filter_map(|(key, exes, folders)| {

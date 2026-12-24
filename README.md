@@ -67,6 +67,25 @@ and moves what you leave switched on. Turn on **Choose the folders myself** to s
 **Remove leftover ROM archives** sends a zip, rar or 7z to the Recycle Bin only if every game file in it exists byte for byte in your ROM folder.
 A folder whose games or programs were moved out goes to the Recycle Bin too, if only text files and links are left in it. Any other file keeps it.
 
+## Missing emulators
+
+**Settings > Library & Data > Get missing emulators** lists what your games still need. After you confirm, it downloads PCSX2, RPCS3, DuckStation,
+PPSSPP, Cemu, xemu, Xenia Canary, melonDS, Azahar, Vita3K and RetroArch with the right cores from their official releases into
+`Emulators` in your user folder. Starting a game without an emulator opens the same list. Dolphin opens its download page instead, because its
+site does not allow automatic downloads. Switch emulators are not offered; choose yours under **Emulators**.
+Chrysalis does not provide BIOS files, firmware or decryption keys. Those have to come from your own console.
+
+## Unpacked Wii U games
+
+A folder with `code`, `content` and `meta` counts as one game, wherever it lies in a watched folder. The name comes from `meta.xml`.
+Updates and DLC are left out, because Cemu has to install them: **File > Install game title, update or DLC**.
+
+## Recomps
+
+**Search for a recomp** in a game's options looks for a native port. Ports that Chrysalis knows open on GitHub directly. For others it asks
+[recomplauncher.com](https://recomplauncher.com), then GitHub's search, and lists the matches. Those are not checked, so look at a project before you run it.
+Only the game's title is sent, and only when you search.
+
 ## Optimize Handheld
 
 **Menu > Optimize Handheld** lists preinstalled apps and taskbar buttons with a suggestion for each. You choose what stays, read the

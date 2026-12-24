@@ -15,6 +15,7 @@ mod http;
 pub(crate) use http::agent;
 mod igdb;
 mod matching;
+pub(crate) use matching::{THRESHOLD, normalise, similarity};
 mod screenscraper;
 mod steamgriddb;
 

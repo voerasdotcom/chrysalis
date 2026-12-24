@@ -35,6 +35,8 @@ pub enum Ev {
     Emulators(std::collections::BTreeMap<String, PathBuf>),
     ImportPlan(library::import::Plan),
     Downloads(library::downloads::Plan),
+    MissingEmulators(Vec<library::emulators::Offer>),
+    Recomps(String, Vec<library::recomp::Project>),
     /// Moved by the sorter, so they replace older paths.
     EmulatorPaths(std::collections::BTreeMap<String, PathBuf>),
     Secrets(Vec<&'static str>),
@@ -243,6 +245,13 @@ impl App {
         if self.ctx.playing == Some(id) { if let Some(w) = &self.window { w.set_minimized(true) } return }
         if let Some(p) = self.ctx.playing.and_then(|p| self.ctx.game(p)) { let t = format!("Close {} first", p.title); return self.toast(t, true) }
         let Some(g) = self.ctx.game(id).cloned() else { return };
+        let l = &g.launch;
+        let no_core = matches!(&l.args[..], [flag, core, ..] if flag == "-L" && !Path::new(core).exists());
+        if g.source == Source::Rom && (no_core || matches!(l.target, LaunchTarget::Shell(_))) {
+            let used = [g.platform.clone()].into();
+            let offers = library::emulators::missing(&self.ctx.platforms, &used, &self.ctx.cfg, Path::is_file);
+            if offers.iter().any(|o| o.get != library::emulators::Get::Nothing) { self.stack.push(Box::new(menus::emulators(offers))); return }
+        }
         self.cancel.store(true, Relaxed);
         self.ctx.playing = Some(id);
         self.toast(format!("Starting {}", g.title), false);
@@ -353,6 +362,25 @@ impl App {
                     out.send(Ev::Riced(sys::rice::is_applied(&dir)));
                     look_for_bloat(out, &dir);
                 }) }
+                AppCmd::MissingEmulators => {
+                    let used = self.ctx.games.iter().filter(|g| g.source == Source::Rom && !g.missing).map(|g| g.platform.clone()).collect();
+                    let (platforms, cfg) = (self.ctx.platforms.clone(), self.ctx.cfg.clone());
+                    self.os.run(move |_, out| out.send(Ev::MissingEmulators(library::emulators::missing(&platforms, &used, &cfg, Path::is_file))));
+                }
+                AppCmd::InstallEmulators(offers) => {
+                    let retroarch = self.ctx.cfg.emulators.get("retroarch").cloned();
+                    self.heavy.run(move |_, out| { out.report("Can't install emulators", install_emulators(out, &offers, retroarch.as_deref())); });
+                    self.rescan();
+                }
+                AppCmd::FindRecomp(title) => {
+                    self.toast(format!("Looking for a recomp of {title}"), false);
+                    let out = self.out.clone();
+                    // Its own thread: a slow answer must not hold up anything else.
+                    std::thread::spawn(move || match library::recomp::find_projects(&title) {
+                        Ok(v) => out.send(Ev::Recomps(title, v)),
+                        Err(e) => { out.report("Can't search", Err(e)); }
+                    });
+                }
                 AppCmd::GameMenu => self.open_game_menu(0),
                 AppCmd::ResumeGame => self.resume_game(),
                 AppCmd::CloseGame { force } => {
@@ -550,6 +578,22 @@ fn sort_downloads(db: &mut Db, out: &Out, plan: &library::downloads::Plan, clean
     Ok(())
 }
 
+fn install_emulators(out: &Out, offers: &[library::emulators::Offer], retroarch: Option<&Path>) -> Result<()> {
+    let dir = std::env::home_dir().context("Your user folder was not found")?.join("Emulators");
+    let (mut found, mut done, mut errors) = (std::collections::BTreeMap::new(), vec![], vec![]);
+    for (i, o) in offers.iter().enumerate() {
+        let say = |text: String| out.send(Ev::Busy(Some((text, Some(i as f32 / offers.len() as f32)))));
+        match library::emulators::install(o, &dir, retroarch, &say) {
+            Ok(exe) => { done.push(o.name.as_str()); if let Some(e) = exe { found.insert(o.key.clone(), e); } }
+            Err(e) => { log::error!("install {}: {e:#}", o.name); errors.push(format!("{}: {e}", o.name)) }
+        }
+    }
+    if !found.is_empty() { out.send(Ev::EmulatorPaths(found)) }
+    if !done.is_empty() { out.send(Ev::Toast(format!("Installed {}", done.join(", ")), false)) }
+    out.toast_errors(errors);
+    Ok(())
+}
+
 fn import_roms(db: &mut Db, out: &Out, items: &[library::import::Item], root: &Path, keep: bool, platforms: &[library::platforms::Platform]) -> Result<()> {
     watch(db, root, ScanMode::RomPlatform)?;
     let had: std::collections::HashSet<String> = db.games()?.into_iter().map(|g| g.platform).collect();
@@ -624,6 +668,12 @@ impl ApplicationHandler<Ev> for App {
             Ev::Themes(t) => self.ctx.themes = t,
             Ev::Platforms(p) => self.ctx.platforms = p,
             Ev::Downloads(p) => self.ctx.downloads = Some(p),
+            Ev::MissingEmulators(v) => self.stack.push(Box::new(menus::emulators(v))),
+            Ev::Recomps(title, v) => match &v[..] {
+                [] => self.toast(format!("No recomp found for {title}"), false),
+                [one] if one.origin == library::recomp::Origin::Known => { let (text, url) = (format!("Opening {} on GitHub", one.title), one.url()); self.toast(text, false); self.ctx.send(AppCmd::OpenUri(url)); self.dispatch() }
+                _ => self.stack.push(Box::new(menus::recomps(v))),
+            },
             Ev::EmulatorPaths(m) => { self.ctx.config(|c| c.emulators.extend(m)); self.dispatch() }
             Ev::ImportPlan(p) => self.ctx.import_plan = Some(p),
             Ev::Emulators(m) => { for (k, v) in &m { self.applied.emulators.entry(k.clone()).or_insert_with(|| v.clone()); } self.ctx.config(|c| for (k, v) in m { c.emulators.entry(k).or_insert(v); }); self.dispatch() }

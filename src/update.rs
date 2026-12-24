@@ -15,9 +15,13 @@ const MAX_SIZE: u64 = 200 << 20;
 pub struct Update { pub version: String, pub installer: PathBuf }
 
 #[derive(Deserialize)]
-struct Release { tag_name: String, assets: Vec<Asset> }
+pub(crate) struct Release { pub tag_name: String, pub assets: Vec<Asset> }
 #[derive(Deserialize)]
-struct Asset { name: String, browser_download_url: String, size: u64, digest: Option<String> }
+pub(crate) struct Asset { pub name: String, pub browser_download_url: String, pub size: u64, digest: Option<String> }
+impl Asset {
+    /// GitHub has no checksum for files uploaded before mid-2025.
+    pub fn sha256(&self) -> Option<String> { self.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).filter(|h| h.len() == 64).map(str::to_lowercase) }
+}
 
 /// Only an installed copy can be updated.
 pub fn available() -> bool { REPO.is_some() && crate::setup::is_installed() }
@@ -33,8 +37,8 @@ fn newer(r: &Release, current: &str) -> Result<Option<(String, String)>> {
     if new <= now { return Ok(None) }
     let a = r.assets.iter().find(|a| a.name == INSTALLER).context("The release has no installer yet")?;
     ensure!(a.size <= MAX_SIZE && a.browser_download_url.starts_with("https://github.com/"), "The release has an unexpected installer");
-    let hash = a.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).filter(|h| h.len() == 64).context("The release has no checksum")?;
-    Ok(Some((a.browser_download_url.clone(), hash.to_lowercase())))
+    let hash = a.sha256().context("The release has no checksum")?;
+    Ok(Some((a.browser_download_url.clone(), hash)))
 }
 
 fn sha256(p: &Path) -> Result<String> {
@@ -43,14 +47,31 @@ fn sha256(p: &Path) -> Result<String> {
     Ok(c.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// A repository's newest release. None when it has none.
+pub(crate) fn latest(repo: &str) -> Result<Option<Release>> {
+    let mut r = crate::scrape::agent().get(format!("https://api.github.com/repos/{repo}/releases/latest")).header("Accept", "application/vnd.github+json").call().context("GitHub could not be reached")?;
+    if r.status() == 404 { return Ok(None) }
+    ensure!(r.status().is_success(), "GitHub answered {}", r.status());
+    Ok(Some(r.body_mut().with_config().limit(4 << 20).read_json()?))
+}
+
+/// Over HTTPS only. `hash` is the expected SHA-256 in lower case.
+pub(crate) fn download(url: &str, to: &Path, hash: Option<&str>, max: u64) -> Result<()> {
+    let mut r = crate::scrape::agent().get(url).config().timeout_global(Some(Duration::from_secs(1800))).build().call().context("The download could not be started")?;
+    ensure!(r.status().is_success(), "The server answered {}", r.status());
+    let mut f = std::fs::File::create(to)?;
+    std::io::copy(&mut r.body_mut().with_config().limit(max).reader(), &mut f).context("The download stopped")?;
+    f.flush()?;
+    f.sync_all()?;
+    drop(f);
+    if let Some(h) = hash { ensure!(sha256(to)? == h, "The download is damaged") }
+    Ok(())
+}
+
 /// Downloads a newer version if there is one. Returns None when this is the newest.
 pub fn check(dir: &Path) -> Result<Option<Update>> {
     let repo = REPO.context("This build has no updater")?;
-    let http = crate::scrape::agent();
-    let mut r = http.get(format!("https://api.github.com/repos/{repo}/releases/latest")).header("Accept", "application/vnd.github+json").call().context("GitHub could not be reached")?;
-    if r.status() == 404 { return Ok(None) }
-    ensure!(r.status().is_success(), "GitHub answered {}", r.status());
-    let release: Release = r.body_mut().with_config().limit(1 << 20).read_json()?;
+    let Some(release) = latest(repo)? else { return Ok(None) };
     let Some((url, hash)) = newer(&release, env!("CARGO_PKG_VERSION"))? else { return Ok(None) };
     let version = release.tag_name.trim_start_matches('v').to_owned();
     let dir = dir.join("update");
@@ -60,14 +81,7 @@ pub fn check(dir: &Path) -> Result<Option<Update>> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     let part = installer.with_extension("part");
-    let mut r = http.get(&url).config().timeout_global(Some(Duration::from_secs(1800))).build().call().context("The update could not be downloaded")?;
-    ensure!(r.status().is_success(), "GitHub answered {}", r.status());
-    let mut f = std::fs::File::create(&part)?;
-    std::io::copy(&mut r.body_mut().with_config().limit(MAX_SIZE).reader(), &mut f)?;
-    f.flush()?;
-    f.sync_all()?;
-    drop(f);
-    ensure!(sha256(&part)? == hash, "The downloaded update is damaged");
+    download(&url, &part, Some(&hash), MAX_SIZE)?;
     std::fs::rename(&part, &installer)?;
     Ok(Some(Update { version, installer }))
 }
