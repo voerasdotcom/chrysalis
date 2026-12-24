@@ -3,13 +3,13 @@
 use crate::{config::Config, gfx::draw::{DrawList, Rect}, model::*, sys, theme::Theme};
 use std::path::PathBuf;
 
-pub mod keyboard;
 pub mod kit;
 pub mod browser;
 pub mod chrome;
 pub mod grid;
 pub mod home;
 pub mod info;
+pub mod keyboard;
 pub mod menus;
 pub mod pods;
 pub mod settings;
@@ -61,7 +61,8 @@ pub enum AppCmd {
     OpenUri(String),
     /// Minimise (keep running) or close, leaving a usable desktop.
     ExitToDesktop { close: bool },
-    SelectTheme(String), ImportTheme(PathBuf),
+    SelectTheme(String),
+    ImportTheme(PathBuf),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -79,6 +80,8 @@ pub struct Ctx {
     pub sessions: Vec<Session>,
     pub layouts: Vec<Vec<Placed>>,
     pub roots: Vec<WatchedRoot>,
+    /// Built-in and user platform definitions.
+    pub platforms: Vec<crate::library::platforms::Platform>,
     /// Screenshots per game, newest first. None = not matched to a game.
     pub shots: Vec<(Option<GameId>, Vec<PathBuf>)>,
     pub status: sys::status::Status,
@@ -107,7 +110,7 @@ pub enum GridReq { Add(ItemRef), Edit, Select, Focus(GameId) }
 
 impl Ctx {
     pub fn new(cfg: Config, theme: Theme) -> Self {
-        Self { cfg, theme, themes: vec!["default".into()], games: vec![], folders: vec![], sessions: vec![], layouts: vec![], roots: vec![], shots: vec![],
+        Self { cfg, theme, themes: vec!["default".into()], games: vec![], folders: vec![], sessions: vec![], layouts: vec![], roots: vec![], platforms: vec![], shots: vec![],
             status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], busy: None, picked: None, t: 0., dt: 0., cmds: vec![],
             rev: 1, grid_req: None, playing: None }
     }

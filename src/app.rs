@@ -31,7 +31,7 @@ pub enum Ev {
     Status(sys::status::Status),
     Hardware(Box<sys::hardware::State>),
     Shots(Vec<(Option<GameId>, Vec<PathBuf>)>),
-    Theme(Box<Theme>), Themes(Vec<String>),
+    Theme(Box<Theme>), Themes(Vec<String>), Platforms(Vec<library::platforms::Platform>),
     Emulators(std::collections::BTreeMap<String, PathBuf>),
     Secrets(Vec<&'static str>),
     Riced(bool),
@@ -160,6 +160,7 @@ impl App {
             cfg.emulators.extend(found.clone());
             if !found.is_empty() { out.send(Ev::Emulators(found)) }
             let (platforms, mut errors) = library::platforms::load(&dir.join("platforms"));
+            out.send(Ev::Platforms(platforms.clone()));
             let r = (|| {
                 let roots = db.watched_roots()?;
                 let scan = library::scan_all(&cfg, &roots, &platforms, &mut |s| out.send(Ev::Busy(Some((s.into(), None)))));
@@ -427,6 +428,7 @@ impl ApplicationHandler<Ev> for App {
             Ev::Shots(s) => self.ctx.shots = s,
             Ev::Theme(t) => { self.ctx.theme = *t; self.ctx.rev += 1; self.audio.configure(&self.ctx.theme, &self.ctx.cfg); self.sync_led() }
             Ev::Themes(t) => self.ctx.themes = t,
+            Ev::Platforms(p) => self.ctx.platforms = p,
             Ev::Emulators(m) => { for (k, v) in &m { self.applied.emulators.entry(k.clone()).or_insert_with(|| v.clone()); } self.ctx.config(|c| for (k, v) in m { c.emulators.entry(k).or_insert(v); }); self.dispatch() }
             Ev::Secrets(s) => self.ctx.secrets = s,
             Ev::Riced(r) => self.ctx.riced = r,
@@ -548,7 +550,11 @@ pub fn run() -> Result<()> {
     };
     app.load_theme();
     { let dir = app.paths.dir.clone(); app.os.run(move |_, out| { out.send(Ev::Secrets(present(&dir))); out.send(Ev::Riced(sys::rice::is_applied(&dir))) }) }
-    if cfg.setup_done { app.rescan() }
+    if cfg.setup_done { app.rescan() } else {
+        // The wizard lists the emulators it found.
+        let dir = app.paths.dir.clone();
+        app.heavy.run(move |_, out| { out.send(Ev::Platforms(library::platforms::load(&dir.join("platforms")).0)); out.send(Ev::Emulators(library::platforms::find_emulators())) });
+    }
     el.run_app(&mut app)?;
     drop(lock);
     Ok(())
