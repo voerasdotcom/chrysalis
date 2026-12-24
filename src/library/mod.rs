@@ -7,6 +7,7 @@ pub mod gog;
 pub mod noise;
 pub mod platforms;
 pub mod recomp;
+pub mod shots;
 pub mod smart;
 pub mod steam;
 pub mod watched;

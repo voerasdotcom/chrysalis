@@ -3,8 +3,11 @@
 use crate::{config::Config, gfx::draw::{DrawList, Rect}, model::*, sys, theme::Theme};
 use std::path::PathBuf;
 
+pub mod keyboard;
 pub mod kit;
+pub mod browser;
 pub mod chrome;
+pub mod grid;
 pub mod home;
 pub mod info;
 pub mod menus;
@@ -58,7 +61,7 @@ pub enum AppCmd {
     OpenUri(String),
     /// Minimise (keep running) or close, leaving a usable desktop.
     ExitToDesktop { close: bool },
-    SelectTheme(String),
+    SelectTheme(String), ImportTheme(PathBuf),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,9 +94,23 @@ pub struct Ctx {
     pub t: f64,
     pub dt: f32,
     pub cmds: Vec<AppCmd>,
+    /// Changes whenever games, folders, layouts or config change. Screens key caches on it.
+    pub rev: u64,
+    /// Request from a menu to the grid below it.
+    pub grid_req: Option<GridReq>,
+    /// The running game, if any.
+    pub playing: Option<GameId>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum GridReq { Add(ItemRef), Edit, Select, Focus(GameId) }
+
 impl Ctx {
+    pub fn new(cfg: Config, theme: Theme) -> Self {
+        Self { cfg, theme, themes: vec!["default".into()], games: vec![], folders: vec![], sessions: vec![], layouts: vec![], roots: vec![], shots: vec![],
+            status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], busy: None, picked: None, t: 0., dt: 0., cmds: vec![],
+            rev: 1, grid_req: None, playing: None }
+    }
     pub fn send(&mut self, c: AppCmd) { self.cmds.push(c) }
     pub fn sfx(&mut self, s: Sfx) { self.cmds.push(AppCmd::Sfx(s)) }
     pub fn game(&self, id: GameId) -> Option<&Game> { self.games.iter().find(|g| g.id == id) }
@@ -102,6 +119,7 @@ impl Ctx {
         let mut c = self.cfg.clone();
         f(&mut c);
         self.cfg = c.sanitize();
+        self.rev += 1;
         self.cmds.push(AppCmd::SaveConfig(Box::new(self.cfg.clone())));
     }
 }
@@ -110,6 +128,12 @@ pub trait Screen {
     fn handle(&mut self, a: Action, ctx: &mut Ctx) -> Nav;
     /// Returns true while something is still animating, so the app knows when it may stop drawing.
     fn draw(&mut self, dl: &mut DrawList, ctx: &Ctx) -> bool;
+    /// Runs once per frame before `draw`, for the top screen and anything visible under it.
+    fn update(&mut self, _ctx: &mut Ctx) {}
+    /// Art the full-screen backdrop should fade to. None = the wallpaper.
+    fn backdrop(&self, _ctx: &Ctx) -> Option<PathBuf> { None }
+    /// True while live hardware readings are on screen.
+    fn wants_hardware(&self) -> bool { false }
     /// Bottom controller prompts, left to right.
     fn hints(&self, ctx: &Ctx) -> Vec<(Button, String)>;
     /// Overlays keep the screen below visible.

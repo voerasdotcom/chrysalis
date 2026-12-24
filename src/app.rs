@@ -1,0 +1,585 @@
+//! Window, event loop, worker lanes and `AppCmd` dispatch.
+use crate::{audio::Audio, config::*, db::Db, gfx::{draw::*, renderer::Renderer}, library, model::*, scrape, sys, theme::{self, Theme}, ui::{self, *}};
+use anyhow::{Context as _, Result};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}, mpsc::{Sender, channel}};
+use std::time::{Duration, Instant};
+use winit::{application::ApplicationHandler, event::*, event_loop::*, keyboard::{Key, NamedKey}, window::{Fullscreen, Window, WindowId}};
+
+pub const SECRETS: [&str; 7] = ["steamgriddb", "screenscraper_user", "screenscraper_pass", "igdb_id", "igdb_secret", "screenscraper_devid", "screenscraper_devpassword"];
+
+#[derive(Clone)]
+pub struct Paths { pub dir: PathBuf }
+impl Paths {
+    /// CHRYSALIS_DIR overrides the location for development.
+    pub fn new() -> Result<Self> {
+        let dir = std::env::var_os("CHRYSALIS_DIR").map(PathBuf::from)
+            .or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Chrysalis")))
+            .or_else(|| std::env::var_os("HOME").map(|d| PathBuf::from(d).join(".local/share/chrysalis"))).context("no user data folder")?;
+        for d in ["themes", "platforms", "cache"] { std::fs::create_dir_all(dir.join(d))? }
+        Ok(Self { dir })
+    }
+    pub fn db(&self) -> PathBuf { self.dir.join("library.db") }
+    pub fn settings(&self) -> PathBuf { self.dir.join("settings.json") }
+    pub fn themes(&self) -> PathBuf { self.dir.join("themes") }
+}
+
+pub struct Library { games: Vec<Game>, folders: Vec<(Folder, Vec<GameId>)>, sessions: Vec<Session>, layouts: Vec<Vec<Placed>>, roots: Vec<WatchedRoot> }
+
+pub enum Ev {
+    Library(Box<Library>),
+    Status(sys::status::Status),
+    Hardware(Box<sys::hardware::State>),
+    Shots(Vec<(Option<GameId>, Vec<PathBuf>)>),
+    Theme(Box<Theme>), Themes(Vec<String>),
+    Emulators(std::collections::BTreeMap<String, PathBuf>),
+    Secrets(Vec<&'static str>),
+    Riced(bool),
+    Busy(Option<(String, Option<f32>)>),
+    Toast(String, bool),
+    Session(GameId, sys::launch::Event),
+    Minimize, Quit,
+}
+
+#[derive(Clone)]
+pub struct Out(EventLoopProxy<Ev>);
+impl Out {
+    // The loop is gone only while the process is exiting.
+    fn send(&self, e: Ev) { let _ = self.0.send_event(e); }
+    fn report(&self, what: &str, r: Result<()>) -> bool {
+        if let Err(e) = &r { log::error!("{what}: {e:#}"); self.send(Ev::Toast(format!("{what}: {e}"), true)) }
+        r.is_ok()
+    }
+}
+
+type Job = Box<dyn FnOnce(&mut Db, &Out) + Send>;
+/// A thread that runs jobs in order with its own database connection.
+struct Lane(Sender<Job>);
+impl Lane {
+    fn new(name: &str, db: Db, out: Out) -> Result<Self> {
+        let (tx, rx) = channel::<Job>();
+        let mut db = db;
+        std::thread::Builder::new().name(name.into()).spawn(move || for j in rx { j(&mut db, &out) })?;
+        Ok(Self(tx))
+    }
+    fn run(&self, j: impl FnOnce(&mut Db, &Out) + Send + 'static) { if self.0.send(Box::new(j)).is_err() { log::error!("worker thread stopped") } }
+}
+
+fn snapshot(db: &Db, zooms: usize) -> Result<Library> {
+    let games = db.games()?;
+    let now = crate::db::now();
+    let folders = db.folders()?.into_iter().map(|f| {
+        let ids = match &f.rule { Some(r) => library::smart::eval(r, &games, now), None => db.folder_games(f.id)? };
+        Ok((f, ids))
+    }).collect::<Result<_>>()?;
+    Ok(Library { folders, sessions: db.sessions(None, 0)?, layouts: (0..zooms as i32).map(|z| db.layout(z)).collect::<Result<_>>()?, roots: db.watched_roots()?, games })
+}
+
+fn publish(db: &Db, out: &Out, zooms: usize) {
+    match snapshot(db, zooms) { Ok(l) => out.send(Ev::Library(Box::new(l))), Err(e) => { out.report("Can't read the library", Err(e)); } }
+}
+
+/// Theme with the user's mode and accent applied.
+pub fn resolve_theme(themes: &Path, cfg: &Config) -> Theme {
+    let dark = match cfg.theme_mode { ThemeMode::Light => false, ThemeMode::Dark | ThemeMode::Oled => true, ThemeMode::System => sys::desktop::system_theme().is_none_or(|t| t.1) };
+    let mut t = theme::load(themes, &cfg.theme, dark);
+    if cfg.theme_mode == ThemeMode::Oled { t.background = Color::BLACK.into(); t.card = Fill(Color::rgb(0x0C0C0E), Color::BLACK); t.tile_border = Color::rgb(0x18181B) }
+    if let Some((a, b)) = &cfg.accent && let (Some(a), Some(b)) = (Color::parse(a), Color::parse(b)) {
+        t.accent = Fill(a, b);
+        t.selection = t.accent;
+        t.glow = a.lerp(b, 0.5).alpha(0.55);
+    }
+    t
+}
+
+enum StatusMsg { Set(sys::status::Set), Wake }
+
+/// Polls while the interface is awake; blocks completely while it is not.
+fn status_thread(rx: std::sync::mpsc::Receiver<StatusMsg>, awake: Arc<AtomicBool>, hardware: Arc<AtomicBool>, out: Out) {
+    let (mut last, mut last_hw) = (None, None);
+    loop {
+        if awake.load(Relaxed) {
+            let s = sys::status::read();
+            if last.as_ref() != Some(&s) { out.send(Ev::Status(s.clone())); last = Some(s) }
+            if hardware.load(Relaxed) || last_hw.is_none() {
+                let h = sys::hardware::read();
+                if last_hw.as_ref() != Some(&h) { out.send(Ev::Hardware(Box::new(h.clone()))); last_hw = Some(h) }
+            }
+        }
+        let msg = if awake.load(Relaxed) {
+            match rx.recv_timeout(Duration::from_secs(2)) { Ok(m) => Some(m), Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None, Err(_) => return }
+        } else { match rx.recv() { Ok(m) => Some(m), Err(_) => return } };
+        if let Some(StatusMsg::Set(s)) = msg { out.report("Can't change that setting", sys::status::set(s)); last = None }
+    }
+}
+
+struct Backdrop { from: Option<Arc<PathBuf>>, to: Option<Arc<PathBuf>>, t: f32, want: Option<PathBuf>, since: f64 }
+impl Backdrop {
+    /// Wait for focus to settle, so racing through the grid does not decode every hero on the way.
+    fn step(&mut self, want: Option<PathBuf>, now: f64, dt: f32) -> bool {
+        if want != self.want { self.want = want; self.since = now }
+        let shown = self.to.as_deref() == self.want.as_ref();
+        if self.t >= 1. && !shown && now - self.since > 0.14 { self.from = self.to.take(); self.to = self.want.clone().map(Arc::new); self.t = 0. }
+        if self.t < 1. { self.t = (self.t + dt / 0.45).min(1.); return true }
+        !shown
+    }
+}
+
+struct App {
+    paths: Paths, out: Out, ctx: Ctx, applied: Config, stack: Vec<Box<dyn Screen>>,
+    window: Option<Arc<Window>>, gfx: Option<Renderer>, audio: Audio,
+    db: Lane, heavy: Lane, os: Lane, status: Sender<StatusMsg>,
+    awake: Arc<AtomicBool>, want_hw: Arc<AtomicBool>, cancel: Arc<AtomicBool>,
+    pads: sys::pad::Repeater, start: Instant, last: Instant, last_input: f64, minute: i64,
+    toasts: Vec<Toast>, back: Backdrop, focused: bool, dirty: bool, busy: bool, touch: Option<(f64, f64)>, mouse: (f64, f64), autostart: bool, failures: u32,
+}
+
+impl App {
+    fn now(&self) -> f64 { self.start.elapsed().as_secs_f64() }
+    fn zooms(&self) -> usize { self.ctx.cfg.densities.len() }
+    fn toast(&mut self, text: String, error: bool) {
+        if error { self.audio.play(Sfx::Error) }
+        self.toasts.retain(|t| t.text != text);
+        self.toasts.push(Toast { text, error, until: self.now() + if error { 7. } else { 3.5 } });
+        self.dirty = true;
+    }
+
+    /// Database write, then a fresh snapshot.
+    fn write(&self, what: &'static str, f: impl FnOnce(&mut Db) -> Result<()> + Send + 'static) {
+        let z = self.zooms();
+        self.db.run(move |db, out| { out.report(what, f(db)); publish(db, out, z) });
+    }
+
+    fn rescan(&mut self) {
+        let (mut cfg, dir, z, cancel) = (self.ctx.cfg.clone(), self.paths.dir.clone(), self.zooms(), self.cancel.clone());
+        cancel.store(false, Relaxed);
+        self.heavy.run(move |db, out| {
+            out.send(Ev::Busy(Some(("Scanning".into(), None))));
+            let mut found = library::platforms::find_emulators();
+            found.retain(|k, _| !cfg.emulators.contains_key(k));
+            cfg.emulators.extend(found.clone());
+            if !found.is_empty() { out.send(Ev::Emulators(found)) }
+            let (platforms, mut errors) = library::platforms::load(&dir.join("platforms"));
+            let r = (|| {
+                let roots = db.watched_roots()?;
+                let scan = library::scan_all(&cfg, &roots, &platforms, &mut |s| out.send(Ev::Busy(Some((s.into(), None)))));
+                errors.extend(scan.errors);
+                db.upsert_scan(&scan.found, &scan.scanned, &scan.under)
+            })();
+            out.report("Scan failed", r);
+            for e in errors { out.send(Ev::Toast(e, true)) }
+            publish(db, out, z);
+            shots(db, &cfg, out);
+            // Artwork for new games straight away, when a source is set up.
+            let todo = db.games().unwrap_or_default().into_iter().filter(|g| !g.missing && (g.art.grid.is_none() || g.art.hero.is_none())).collect();
+            do_scrape(db, out, &cfg, &dir, todo, false, &cancel, z);
+            out.send(Ev::Busy(None));
+        });
+    }
+
+    fn launch(&mut self, id: GameId) {
+        if self.ctx.playing == Some(id) { if let Some(w) = &self.window { w.set_minimized(true) } return }
+        if let Some(p) = self.ctx.playing.and_then(|p| self.ctx.game(p)) { let t = format!("Close {} first", p.title); return self.toast(t, true) }
+        let Some(g) = self.ctx.game(id).cloned() else { return };
+        self.cancel.store(true, Relaxed);
+        self.ctx.playing = Some(id);
+        self.toast(format!("Starting {}", g.title), false);
+        let (out, path, track) = (self.out.clone(), self.paths.db(), self.ctx.cfg.playtime_tracking);
+        let spawned = std::thread::Builder::new().name("session".into()).spawn(move || {
+            use sys::launch::Event::*;
+            let db = Db::open(&path).map_err(|e| log::error!("session db: {e:#}")).ok().filter(|_| track);
+            let (mut session, mut ended) = (None, false);
+            let r = sys::launch::run(&g.launch, |e| {
+                let w = match (&e, &db, session) {
+                    (Started, Some(db), None) => db.start_session(id).map(|s| session = Some(s)),
+                    (Tick { active_s }, Some(db), Some(s)) => db.checkpoint_session(s, *active_s),
+                    (Ended { active_s }, Some(db), Some(s)) => db.end_session(s, *active_s),
+                    _ => Ok(()),
+                };
+                if let Err(e) = w { log::error!("session: {e:#}") }
+                ended |= matches!(e, Ended { .. } | Failed(_));
+                if !matches!(e, Tick { .. }) { out.send(Ev::Session(id, e)) }
+            });
+            if !ended { out.send(Ev::Session(id, Failed(r.err().map_or("The game could not be started".into(), |e| e.to_string())))) }
+        });
+        if let Err(e) = spawned { self.ctx.playing = None; self.toast(format!("Can't start the game: {e}"), true) }
+    }
+
+    /// Sleep = no drawing, no polling, no audio device, minimal GPU memory.
+    fn set_awake(&mut self, on: bool) {
+        if self.awake.swap(on, Relaxed) == on { return }
+        if on {
+            if let Some(g) = &mut self.gfx { g.resume() }
+            self.audio.resume();
+            self.pads.reset();
+            self.last = Instant::now();
+            self.dirty = true;
+            let _ = self.status.send(StatusMsg::Wake);
+        } else {
+            self.audio.suspend();
+            if let Some(g) = &mut self.gfx { g.suspend() }
+        }
+    }
+
+    fn save_config(&mut self, new: Config) {
+        let old = std::mem::replace(&mut self.applied, new.clone());
+        let path = self.paths.settings();
+        let c = new.clone();
+        self.db.run(move |_, out| { out.report("Can't save settings", c.save(&path)); });
+        if (&old.theme, old.theme_mode, &old.accent) != (&new.theme, new.theme_mode, &new.accent) { self.load_theme() }
+        else if new.led_theme_sync && !old.led_theme_sync { self.sync_led() }
+        if (old.sfx_volume, old.music_volume) != (new.sfx_volume, new.music_volume) { self.audio.configure(&self.ctx.theme, &new) }
+        if old.start_with_windows != new.start_with_windows {
+            let on = new.start_with_windows;
+            self.os.run(move |_, out| { out.report("Can't change startup", sys::desktop::set_start_with_windows(on)); });
+        }
+        if old.picnic_dirs != new.picnic_dirs { self.heavy.run(move |db, out| shots(db, &new, out)) }
+    }
+
+    fn load_theme(&self) {
+        let (dir, cfg) = (self.paths.themes(), self.ctx.cfg.clone());
+        self.db.run(move |_, out| { out.send(Ev::Themes(theme::list(&dir))); out.send(Ev::Theme(Box::new(resolve_theme(&dir, &cfg)))) });
+    }
+
+    fn sync_led(&self) {
+        if !self.ctx.cfg.led_theme_sync || !self.ctx.hw.caps.led { return }
+        let led = sys::hardware::Led { mode: sys::hardware::LedMode::Static, rgb: self.ctx.theme.accent_rgb(), brightness: 3 };
+        self.os.run(move |_, out| { out.report("Can't set the lighting", sys::hardware::apply(sys::hardware::Change::Led(led)).map(drop)); });
+    }
+
+    fn dispatch(&mut self) {
+        for c in std::mem::take(&mut self.ctx.cmds) {
+            self.dirty = true;
+            match c {
+                AppCmd::Launch(id) => self.launch(id),
+                AppCmd::Sfx(s) => self.audio.play(s),
+                AppCmd::SaveConfig(c) => self.save_config(*c),
+                AppCmd::SetStatus(s) => { let _ = self.status.send(StatusMsg::Set(s)); }
+                AppCmd::Hardware(c) => self.os.run(move |_, out| {
+                    match sys::hardware::apply(c) {
+                        Ok(sys::hardware::Applied::Now) => out.send(Ev::Toast("Applied".into(), false)),
+                        Ok(sys::hardware::Applied::NeedsReboot) => out.send(Ev::Toast("Saved. Restart Windows to finish.".into(), false)),
+                        Err(e) => { out.report("Not applied", Err(e)); }
+                    }
+                    out.send(Ev::Hardware(Box::new(sys::hardware::read())));
+                }),
+                AppCmd::OpenArmouryCrate => self.os.run(|_, out| { out.report("Can't open Armoury Crate", sys::hardware::open_armoury_crate()); }),
+                AppCmd::RiceApply(o) => { let dir = self.paths.dir.clone(); self.os.run(move |_, out| {
+                    if out.report("Desktop not changed", sys::rice::apply(&dir, &o)) { out.send(Ev::Toast("Desktop changes applied".into(), false)) }
+                    out.send(Ev::Riced(sys::rice::is_applied(&dir)));
+                }) }
+                AppCmd::RiceRestore => { let dir = self.paths.dir.clone(); self.os.run(move |_, out| {
+                    if out.report("Some settings were not restored", sys::rice::restore(&dir)) { out.send(Ev::Toast("Stock Windows settings restored".into(), false)) }
+                    out.send(Ev::Riced(sys::rice::is_applied(&dir)));
+                }) }
+                AppCmd::Rescan => self.rescan(),
+                AppCmd::Scrape { games, force } => {
+                    let (cfg, dir, cancel, z) = (self.ctx.cfg.clone(), self.paths.dir.clone(), self.cancel.clone(), self.zooms());
+                    let games: Vec<Game> = if games.is_empty() { self.ctx.games.iter().filter(|g| !g.missing).cloned().collect() } else { games.iter().filter_map(|i| self.ctx.game(*i).cloned()).collect() };
+                    cancel.store(false, Relaxed);
+                    if !SECRETS.iter().any(|s| self.ctx.secrets.contains(s)) { self.toast("Add an artwork API key in Settings, Integrations".into(), true); continue }
+                    self.heavy.run(move |db, out| { do_scrape(db, out, &cfg, &dir, games, force, &cancel, z); out.send(Ev::Busy(None)) });
+                }
+                AppCmd::SetSecret { name, value } => { let dir = self.paths.dir.clone(); self.os.run(move |_, out| {
+                    out.report("Can't store the key", sys::secret::set(&dir, name, &value));
+                    out.send(Ev::Secrets(present(&dir)));
+                }) }
+                AppCmd::SetFavorite(ids, v) => self.write("Can't save", move |db| ids.iter().try_for_each(|i| db.set_favorite(*i, v))),
+                AppCmd::SetHidden(ids, v) => self.write("Can't save", move |db| ids.iter().try_for_each(|i| db.set_hidden(*i, v))),
+                AppCmd::EditGame { id, title, launch } => self.write("Can't save", move |db| db.edit_game(id, &title, &launch)),
+                AppCmd::AddFolder { name, color, rule } => self.write("Can't save", move |db| db.add_folder(&name, &color, None, rule.as_ref()).map(drop)),
+                AppCmd::DeleteFolder(id) => self.write("Can't delete", move |db| db.delete_folder(id)),
+                AppCmd::AddToFolder(f, ids) => self.write("Can't save", move |db| db.add_to_folder(f, &ids)),
+                AppCmd::RemoveFromFolder(f, ids) => self.write("Can't save", move |db| db.remove_from_folder(f, &ids)),
+                AppCmd::SaveLayout(z, v) => self.write("Can't save the layout", move |db| db.save_layout(z as i32, &v)),
+                AppCmd::SetWatchedRoot(p, r) => self.write("Can't save", move |db| db.set_watched_root(&p, &r)),
+                AppCmd::RemoveWatchedRoot(id) => self.write("Can't save", move |db| db.remove_watched_root(id)),
+                AppCmd::PickFolder(id) => self.stack.push(Box::new(browser::Browser::new(id, false))),
+                AppCmd::PickFile(id) => self.stack.push(Box::new(browser::Browser::new(id, true))),
+                AppCmd::OpenUri(u) => self.os.run(move |_, out| { out.report("Can't open that", sys::desktop::open_uri(&u)); }),
+                AppCmd::ExitToDesktop { close } => self.os.run(move |_, out| {
+                    out.report("Explorer did not start", sys::desktop::ensure_shell());
+                    out.send(if close { Ev::Quit } else { Ev::Minimize });
+                }),
+                AppCmd::SelectTheme(t) => self.ctx.config(|c| c.theme = t),
+                AppCmd::ImportTheme(zip) => { let dir = self.paths.themes(); self.db.run(move |_, out| {
+                    let r = theme::import_zip(&zip, &dir).map(|n| out.send(Ev::Toast(format!("Theme \"{n}\" added"), false)));
+                    out.report("Can't import the theme", r);
+                    out.send(Ev::Themes(theme::list(&dir)));
+                }) }
+            }
+        }
+    }
+
+    fn act(&mut self, a: Action) {
+        self.last_input = self.now();
+        self.dirty = true;
+        if let Some(s) = self.stack.last_mut() {
+            match s.handle(a, &mut self.ctx) {
+                Nav::Stay => {}
+                Nav::Push(s) => self.stack.push(s),
+                Nav::Pop => { if self.stack.len() > 1 { self.stack.pop(); } }
+                Nav::Replace(s) => { self.stack.pop(); self.stack.push(s) }
+                Nav::Home => { self.stack.clear(); self.stack.push(Box::new(home::Home::default())) }
+            }
+        }
+        self.dispatch();
+    }
+
+    fn frame(&mut self) {
+        let now = self.now();
+        self.ctx.t = now;
+        self.ctx.dt = self.last.elapsed().as_secs_f32().min(0.05);
+        self.last = Instant::now();
+        self.dirty = false;
+        let base = self.stack.iter().rposition(|s| !s.overlay()).unwrap_or(0);
+        for s in &mut self.stack[base..] { s.update(&mut self.ctx) }
+        self.want_hw.store(self.stack.last().is_some_and(|s| s.wants_hardware()), Relaxed);
+        let mut dl = DrawList::default();
+        let want = self.stack[base].backdrop(&self.ctx).or_else(|| self.ctx.cfg.wallpaper.clone()).or_else(|| self.ctx.theme.wallpaper.clone());
+        let mut busy = self.back.step(want, now, self.ctx.dt);
+        dl.push(Cmd::Backdrop { from: self.back.from.clone(), to: self.back.to.clone(), t: self.back.t, gradient: self.ctx.theme.background, dim: 0.12 });
+        let quiet = now - self.last_input;
+        let shown = if self.ctx.cfg.always_show_hints { 1. } else { ((4. - quiet) * 3.).clamp(0., 1.) as f32 };
+        busy |= shown > 0. && shown < 1.;
+        for (i, s) in self.stack.iter_mut().enumerate().skip(base) {
+            busy |= s.draw(&mut dl, &self.ctx);
+            if i == base { chrome::status_bar(&mut dl, &self.ctx, 1.) }
+        }
+        if shown > 0. && let Some(s) = self.stack.last() { chrome::hints(&mut dl, &self.ctx, &s.hints(&self.ctx), shown) }
+        self.toasts.retain(|t| t.until > now);
+        chrome::toasts(&mut dl, &self.ctx, &self.toasts);
+        self.dispatch();
+        if let Some(g) = &mut self.gfx {
+            match g.render(&dl) {
+                Ok(f) => { busy |= f.images_pending; self.failures = 0 }
+                Err(e) => { log::error!("render: {e:#}"); self.failures += 1 }
+            }
+        }
+        if self.failures > 0 {
+            // The device was lost for good (driver update or reset): build a new one, but do not spin on it.
+            self.gfx = None;
+            if self.failures < 5 && let Some(w) = &self.window {
+                match Renderer::for_window(w.clone()) { Ok(g) => self.gfx = Some(g), Err(e) => log::error!("renderer: {e:#}") }
+            }
+            if self.gfx.is_none() { self.failures += 1; self.dirty = true }
+        }
+        self.busy = busy;
+    }
+
+    fn to_canvas(&self, x: f64, y: f64) -> (f32, f32) {
+        let Some(s) = self.window.as_ref().map(|w| w.inner_size()) else { return (0., 0.) };
+        let k = (s.width as f32 / W).min(s.height as f32 / H).max(0.01);
+        ((x as f32 - (s.width as f32 - W * k) / 2.) / k, (y as f32 - (s.height as f32 - H * k) / 2.) / k)
+    }
+}
+
+fn present(dir: &Path) -> Vec<&'static str> { SECRETS.into_iter().filter(|n| sys::secret::get(dir, n).is_some()).collect() }
+
+fn shots(db: &Db, cfg: &Config, out: &Out) {
+    let mut dirs = cfg.picnic_dirs.clone();
+    if let Some(h) = std::env::var_os("USERPROFILE").map(PathBuf::from) { dirs.extend([h.join("Videos/Captures"), h.join("Pictures/Screenshots")]) }
+    let userdata = library::steam::install_dir().map(|d| d.join("userdata"));
+    out.send(Ev::Shots(library::shots::collect(&dirs, userdata.as_deref(), &db.games().unwrap_or_default())));
+}
+
+fn do_scrape(db: &mut Db, out: &Out, cfg: &Config, dir: &Path, games: Vec<Game>, force: bool, cancel: &AtomicBool, zooms: usize) {
+    if games.is_empty() || present(dir).is_empty() { return }
+    let job = scrape::Job { games, force, cfg, key: &|k| sys::secret::get(dir, k), cache: &dir.join("cache") };
+    let mut last = Instant::now();
+    let errors = scrape::run(&job, db, &mut |s, p| {
+        out.send(Ev::Busy(Some((s.into(), Some(p)))));
+        if last.elapsed() > Duration::from_secs(3) { last = Instant::now(); publish(db, out, zooms) }
+    }, cancel);
+    for e in errors.into_iter().take(3) { out.send(Ev::Toast(e, true)) }
+    publish(db, out, zooms);
+}
+
+impl ApplicationHandler<Ev> for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_some() { return }
+        let windowed = std::env::var_os("CHRYSALIS_WINDOWED").is_some();
+        let attrs = Window::default_attributes().with_title("Chrysalis").with_visible(false)
+            .with_inner_size(winit::dpi::PhysicalSize::new(1920, 1080)).with_fullscreen((!windowed).then_some(Fullscreen::Borderless(None)));
+        let r = el.create_window(attrs).map_err(anyhow::Error::from).and_then(|w| { let w = Arc::new(w); Ok((Renderer::for_window(w.clone())?, w)) });
+        match r {
+            Ok((g, w)) => {
+                w.set_cursor_visible(windowed);
+                self.gfx = Some(g);
+                self.window = Some(w.clone());
+                self.frame();
+                w.set_visible(true);
+                if !self.autostart { w.focus_window() }
+                log::info!("first frame after {:?}", self.start.elapsed());
+            }
+            Err(e) => { log::error!("cannot start: {e:#}"); el.exit() }
+        }
+    }
+
+    fn user_event(&mut self, el: &ActiveEventLoop, e: Ev) {
+        self.dirty = true;
+        match e {
+            Ev::Library(l) => { let c = &mut self.ctx; (c.games, c.folders, c.sessions, c.layouts, c.roots) = (l.games, l.folders, l.sessions, l.layouts, l.roots); c.rev += 1 }
+            Ev::Status(s) => self.ctx.status = s,
+            Ev::Hardware(h) => { let first = self.ctx.hw.model_name.is_empty(); self.ctx.hw = *h; if first { self.sync_led() } }
+            Ev::Shots(s) => self.ctx.shots = s,
+            Ev::Theme(t) => { self.ctx.theme = *t; self.ctx.rev += 1; self.audio.configure(&self.ctx.theme, &self.ctx.cfg); self.sync_led() }
+            Ev::Themes(t) => self.ctx.themes = t,
+            Ev::Emulators(m) => { self.ctx.config(|c| for (k, v) in m { c.emulators.entry(k).or_insert(v); }); self.dispatch() }
+            Ev::Secrets(s) => self.ctx.secrets = s,
+            Ev::Riced(r) => self.ctx.riced = r,
+            Ev::Busy(b) => self.ctx.busy = b,
+            Ev::Toast(t, e) => self.toast(t, e),
+            Ev::Session(_, sys::launch::Event::Started) => { self.toasts.clear(); if !self.focused { self.set_awake(false) } }
+            Ev::Session(_, sys::launch::Event::Tick { .. }) => {}
+            Ev::Session(_, e) => {
+                self.ctx.playing = None;
+                self.set_awake(true);
+                if let Some(h) = self.window.as_deref().and_then(hwnd) { self.os.run(move |_, out| { out.report("Can't return to Chrysalis", sys::desktop::restore_focus(h)); }) }
+                if let sys::launch::Event::Failed(m) = e { self.toast(m, true) }
+                self.write("Can't save the session", |_| Ok(()));
+                let cfg = self.ctx.cfg.clone();
+                self.heavy.run(move |db, out| shots(db, &cfg, out));
+            }
+            Ev::Minimize => { if let Some(w) = &self.window { w.set_minimized(true) } self.set_awake(false) }
+            Ev::Quit => el.exit(),
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        match e {
+            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::Resized(s) => { if s.width > 0 && s.height > 0 { if let Some(g) = &mut self.gfx { g.resize(s.width, s.height) } self.dirty = true } }
+            WindowEvent::RedrawRequested => if self.awake.load(Relaxed) { self.frame() },
+            WindowEvent::Focused(f) => {
+                self.focused = f;
+                if f { self.set_awake(true); self.pads.reset() } else if self.ctx.playing.is_some() { self.set_awake(false) }
+            }
+            WindowEvent::Occluded(true) => self.set_awake(false),
+            WindowEvent::Occluded(false) if self.focused || self.ctx.playing.is_none() => self.set_awake(true),
+            WindowEvent::KeyboardInput { event: k, is_synthetic: false, .. } if k.state.is_pressed() => {
+                let text = self.stack.last().is_some_and(|s| s.wants_text());
+                let a = match &k.logical_key {
+                    Key::Named(n) => match n {
+                        NamedKey::ArrowUp => Some(Action::Move(Dir::Up, k.repeat)), NamedKey::ArrowDown => Some(Action::Move(Dir::Down, k.repeat)),
+                        NamedKey::ArrowLeft => Some(Action::Move(Dir::Left, k.repeat)), NamedKey::ArrowRight => Some(Action::Move(Dir::Right, k.repeat)),
+                        NamedKey::Backspace if text => Some(Action::Char('\u{8}')), NamedKey::Space if text => Some(Action::Char(' ')),
+                        _ if k.repeat => None,
+                        NamedKey::Enter if text => Some(Action::Start), NamedKey::Enter | NamedKey::Space => Some(Action::A),
+                        NamedKey::Escape | NamedKey::Backspace => Some(Action::B), NamedKey::Tab => Some(Action::Start), NamedKey::F1 => Some(Action::View),
+                        NamedKey::PageUp => Some(Action::Lb), NamedKey::PageDown => Some(Action::Rb), _ => None,
+                    },
+                    Key::Character(s) if text => { for c in s.chars() { self.act(Action::Char(c)) } None }
+                    Key::Character(s) if !k.repeat => match s.to_lowercase().as_str() { "x" => Some(Action::X), "y" | "/" => Some(Action::Y), "-" => Some(Action::Lt), "=" | "+" => Some(Action::Rt), _ => None },
+                    _ => None,
+                };
+                if let Some(a) = a { self.act(a) }
+            }
+            WindowEvent::CursorMoved { position: p, .. } => self.mouse = (p.x, p.y),
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => { let (x, y) = self.to_canvas(self.mouse.0, self.mouse.1); self.act(Action::Click(x, y)) }
+            WindowEvent::MouseWheel { delta, .. } => self.act(Action::Scroll(match delta { MouseScrollDelta::LineDelta(_, y) => y, MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60. })),
+            WindowEvent::Touch(t) => match t.phase {
+                TouchPhase::Started => self.touch = Some((t.location.x, t.location.y)),
+                TouchPhase::Ended => if let Some((x, y)) = self.touch.take() {
+                    let (dx, dy) = (t.location.x - x, t.location.y - y);
+                    if dx.hypot(dy) < 30. { let (x, y) = self.to_canvas(x, y); self.act(Action::Click(x, y)) }
+                    else { self.act(Action::Scroll((if dx.abs() > dy.abs() { dx } else { dy }).signum() as f32)) }
+                },
+                TouchPhase::Cancelled => self.touch = None,
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if !self.awake.load(Relaxed) { return el.set_control_flow(ControlFlow::Wait) }
+        if self.focused { for a in self.pads.step(sys::pad::poll(), self.now()) { self.act(a) } }
+        let (now, minute) = (self.now(), crate::db::now() / 60);
+        let hint_fade = !self.ctx.cfg.always_show_hints && (3.4..4.2).contains(&(now - self.last_input));
+        if minute != self.minute || hint_fade || self.toasts.iter().any(|t| t.until <= now) { self.minute = minute; self.dirty = true }
+        if self.dirty || self.busy {
+            if let Some(w) = &self.window { w.request_redraw() }
+        }
+        // Without focus only events matter; with it, read the controller at 125 Hz.
+        el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(if self.focused { 8 } else { 250 })));
+    }
+
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        // Let queued settings and layout writes finish.
+        let (tx, rx) = channel();
+        self.db.run(move |_, _| { let _ = tx.send(()); });
+        let _ = rx.recv_timeout(Duration::from_secs(2));
+    }
+}
+
+fn hwnd(w: &Window) -> Option<isize> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match w.window_handle().ok()?.as_raw() { RawWindowHandle::Win32(h) => Some(h.hwnd.get()), _ => None }
+}
+
+pub fn run() -> Result<()> {
+    let start = Instant::now();
+    let paths = Paths::new()?;
+    init_log(&paths.dir);
+    let lock = std::fs::File::create(paths.dir.join("instance.lock"))?;
+    if lock.try_lock().is_err() { return sys::desktop::activate_existing() }
+    let cfg = Config::load(&paths.settings());
+    let el = EventLoop::<Ev>::with_user_event().build()?;
+    let out = Out(el.create_proxy());
+    let db = Db::open(&paths.db())?;
+    db.close_orphan_sessions()?;
+    let lane = |n: &str| Lane::new(n, Db::open(&paths.db())?, out.clone());
+    let (awake, want_hw) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
+    let (tx, rx) = channel();
+    { let (a, h, o) = (awake.clone(), want_hw.clone(), out.clone()); std::thread::Builder::new().name("status".into()).spawn(move || status_thread(rx, a, h, o))?; }
+    let mut ctx = Ctx::new(cfg.clone(), resolve_theme(&paths.themes(), &cfg));
+    let l = snapshot(&db, cfg.densities.len())?;
+    (ctx.games, ctx.folders, ctx.sessions, ctx.layouts, ctx.roots) = (l.games, l.folders, l.sessions, l.layouts, l.roots);
+    let first: Box<dyn Screen> = if cfg.setup_done { Box::new(home::Home::default()) } else { Box::new(ui::wizard::Wizard::default()) };
+    let mut app = App {
+        out: out.clone(), ctx, applied: cfg.clone(), stack: vec![first], window: None, gfx: None, audio: Audio::new(),
+        db: lane("db")?, heavy: lane("library")?, os: lane("system")?, status: tx, awake, want_hw, cancel: Arc::default(),
+        pads: Default::default(), start, last: Instant::now(), last_input: 0., minute: 0, toasts: vec![],
+        back: Backdrop { from: None, to: None, t: 1., want: None, since: 0. }, focused: false, dirty: true, busy: false, touch: None, mouse: (0., 0.),
+        autostart: std::env::args().any(|a| a == "--autostart"), failures: 0, paths,
+    };
+    app.load_theme();
+    { let dir = app.paths.dir.clone(); app.os.run(move |_, out| { out.send(Ev::Secrets(present(&dir))); out.send(Ev::Riced(sys::rice::is_applied(&dir))) }) }
+    if cfg.setup_done { app.rescan() }
+    el.run_app(&mut app)?;
+    drop(lock);
+    Ok(())
+}
+
+fn init_log(dir: &Path) {
+    struct Log(std::sync::Mutex<std::fs::File>);
+    impl log::Log for Log {
+        fn enabled(&self, m: &log::Metadata) -> bool { m.level() <= if m.target().starts_with("chrysalis") { log::Level::Info } else { log::Level::Warn } }
+        fn log(&self, r: &log::Record) {
+            use std::io::Write;
+            if self.enabled(r.metadata()) && let Ok(mut f) = self.0.lock() { let _ = writeln!(f, "{} {} {}", chrono::Local::now().format("%F %T"), r.level(), r.args()); }
+        }
+        fn flush(&self) {}
+    }
+    // One file per run; the previous run is kept.
+    let p = dir.join("chrysalis.log");
+    let _ = std::fs::rename(&p, dir.join("chrysalis.old.log"));
+    if let Ok(f) = std::fs::File::create(p) && log::set_boxed_logger(Box::new(Log(std::sync::Mutex::new(f)))).is_ok() { log::set_max_level(log::LevelFilter::Info) }
+    std::panic::set_hook(Box::new(|i| log::error!("panic: {i}")));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn backdrop_waits_for_focus_then_lands_on_the_newest() {
+        let mut b = Backdrop { from: None, to: None, t: 1., want: None, since: 0. };
+        let mut t = 0.;
+        for i in 0..5 { b.step(Some(format!("{i}").into()), t, 0.016); t += 0.05 }
+        assert!(b.to.is_none(), "still moving");
+        for _ in 0..200 { b.step(Some("4".into()), t, 0.016); t += 0.016 }
+        assert_eq!(b.to.as_deref(), Some(&PathBuf::from("4")));
+        assert!(!b.step(Some("4".into()), t, 0.016), "idle once settled");
+    }
+}

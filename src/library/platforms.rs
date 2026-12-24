@@ -21,3 +21,4 @@ pub struct Platform {
 pub fn load(_user_dir: &Path) -> (Vec<Platform>, Vec<String>) { (vec![], vec![]) }
 /// Preferred player whose emulator path is configured and which accepts the file.
 pub fn launch_for(_p: &Platform, _rom: &Path, _cfg: &Config) -> Result<LaunchSpec> { anyhow::bail!("No emulator configured") }
+pub fn find_emulators() -> std::collections::BTreeMap<String, std::path::PathBuf> { Default::default() }

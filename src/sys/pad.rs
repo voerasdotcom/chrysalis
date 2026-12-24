@@ -17,5 +17,6 @@ pub fn poll() -> Raw { Raw::default() }
 pub struct Repeater;
 impl Repeater {
     /// Call once per frame. `now` is seconds from any fixed origin.
+    pub fn reset(&mut self) {}
     pub fn step(&mut self, _raw: Raw, _now: f64) -> Vec<Action> { vec![] }
 }

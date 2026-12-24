@@ -59,3 +59,4 @@ pub fn folder_fill(name: &str) -> Fill {
 pub fn list(_dir: &std::path::Path) -> Vec<String> { vec!["default".into()] }
 /// Load by folder name. Falls back to the built-in palette for anything absent or invalid.
 pub fn load(_dir: &std::path::Path, _name: &str, dark: bool) -> Theme { Theme::builtin(dark) }
+pub fn import_zip(_z: &std::path::Path, _d: &std::path::Path) -> anyhow::Result<String> { anyhow::bail!("stub") }

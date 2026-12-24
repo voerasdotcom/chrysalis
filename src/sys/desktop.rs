@@ -10,3 +10,4 @@ pub fn set_start_with_windows(_on: bool) -> Result<()> { super::unsupported() }
 pub fn open_uri(_uri: &str) -> Result<()> { super::unsupported() }
 /// Windows accent and light/dark preference: (accent RGB, is_dark).
 pub fn system_theme() -> Option<(u32, bool)> { None }
+pub fn activate_existing() -> Result<()> { Ok(()) }
