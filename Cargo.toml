@@ -13,7 +13,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 log = "0.4"
 pollster = "1"
 regex = "1"
-rodio = { version = "0.23", default-features = false, features = ["playback", "vorbis", "mp3", "wav", "flac"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "vorbis", "mp3", "wav", "flac", "mp4"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
