@@ -189,6 +189,25 @@ impl Index {
 /// Text and links that download sites add.
 fn is_note(p: &Path) -> bool { matches!(watched::extension(p).as_str(), "txt" | "nfo" | "url" | "htm" | "html" | "diz" | "sfv" | "md5") }
 
+/// Folders inside the sorted one that held something that was moved away, and now hold nothing but notes. Topmost first of each.
+pub fn spent_folders(plan: &Plan) -> Vec<PathBuf> {
+    let mut out = std::collections::BTreeSet::new();
+    for was in plan.roms.iter().filter(|r| r.system.is_some()).map(|r| &r.main).chain(plan.programs.iter().map(|p| &p.from)).filter(|p| !p.exists()) {
+        let above = was.ancestors().skip(1).take_while(|d| within(d, &plan.places.from) && !within(&plan.places.from, d));
+        if let Some(d) = above.take_while(|d| only_notes(d)).last() { out.insert(d.to_path_buf()); }
+    }
+    out.into_iter().collect()
+}
+
+/// Anything unreadable, linked or unknown counts as something to keep.
+fn only_notes(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else { return false };
+    entries.into_iter().all(|e| e.is_ok_and(|e| e.file_type().is_ok_and(|t| {
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        if t.is_dir() { only_notes(&e.path()) } else { t.is_file() && (is_note(&e.path()) || name == "thumbs.db" || name == "desktop.ini") }
+    })))
+}
+
 /// True only when every game file in the archive, or the archive itself, exists byte for byte in the ROM folder.
 pub fn same_contents(archive: &Path, roms: &Path) -> Result<bool> {
     let have = Index::new(roms);
@@ -265,6 +284,21 @@ mod tests {
         assert!(!dl.join("Dolphin-x64").exists() && !dl.join("xemu.exe").exists() && dl.join("RetroArch.zip").exists() && dl.join("invoice.pdf").exists());
         assert!(place(&plan.programs[1], &p).is_err(), "never overwrites");
         assert_eq!(fs::read_dir(t.path().join("Emulators")).unwrap().count(), 3, "nothing half-finished is left");
+    }
+
+    #[test]
+    fn only_emptied_folders_are_spent() {
+        let (_t, p) = setup();
+        let dl = &p.from;
+        for f in ["Pack/One/one.nes", "Pack/Two/two.nes", "Mixed/In/three.nes", "Failed/four.nes", "loose.nes"] { put(dl.join(f), NES) }
+        put(dl.join("Pack/One/site.nfo"), b"visit us");
+        put(dl.join("Mixed/holiday.jpg"), b"private");
+        put(dl.join("Untouched/readme.txt"), b"mine");
+        let plan = plan(p.clone(), &platforms::load(Path::new("/nonexistent")).0, &[], &[], &BTreeMap::new()).unwrap();
+        assert_eq!(plan.roms.len(), 5);
+        assert!(spent_folders(&plan).is_empty(), "nothing was moved yet");
+        for r in plan.roms.iter().filter(|r| !r.main.ends_with("four.nes")) { fs::remove_file(&r.main).unwrap() }
+        assert_eq!(spent_folders(&plan), [dl.join("Mixed/In"), dl.join("Pack")]);
     }
 
     #[test]

@@ -510,7 +510,7 @@ fn watch(db: &Db, root: &Path, mode: ScanMode) -> Result<()> {
 }
 
 fn sort_downloads(db: &mut Db, out: &Out, plan: &library::downloads::Plan, clean: bool, platforms: &[library::platforms::Platform]) -> Result<()> {
-    use library::downloads::{Kind, place, same_contents};
+    use library::downloads::{Kind, place, same_contents, spent_folders};
     let (mut errors, mut emulators, mut moved) = (vec![], std::collections::BTreeMap::new(), 0);
     if plan.programs.iter().any(|p| p.kind == Kind::Port) { watch(db, &plan.places.ports, ScanMode::OneGamePerSubfolder)?; }
     for (i, p) in plan.programs.iter().enumerate() {
@@ -538,6 +538,14 @@ fn sort_downloads(db: &mut Db, out: &Out, plan: &library::downloads::Plan, clean
         }
         out.send(Ev::Toast(format!("{gone} leftover {} moved to the Recycle Bin", if gone == 1 { "archive" } else { "archives" }), false));
     }
+    let mut gone = 0;
+    for d in spent_folders(plan) {
+        match sys::desktop::recycle(&d) {
+            Ok(()) => gone += 1,
+            Err(e) => { log::error!("emptied folder {}: {e:#}", d.display()); errors.push(format!("{} was kept: {e}", d.file_name().unwrap_or_default().to_string_lossy())) }
+        }
+    }
+    if gone > 0 { out.send(Ev::Toast(format!("{gone} emptied {} moved to the Recycle Bin", if gone == 1 { "folder" } else { "folders" }), false)) }
     out.toast_errors(errors);
     Ok(())
 }

@@ -65,6 +65,7 @@ Files it can't identify, such as arcade zips, wait for you to choose a system. A
 **Settings > Library & Data > Sort Downloads** looks through your Downloads folder for emulators, PC ports and ROMs, shows where each would go,
 and moves what you leave switched on. Turn on **Choose the folders myself** to set the folders. Installers and other files stay where they are.
 **Remove leftover ROM archives** sends a zip, rar or 7z to the Recycle Bin only if every game file in it exists byte for byte in your ROM folder.
+A folder whose games or programs were moved out goes to the Recycle Bin too, if only text files and links are left in it. Any other file keeps it.
 
 ## Optimize Handheld
 

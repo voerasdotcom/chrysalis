@@ -158,8 +158,14 @@ pub fn launch_for(p: &Platform, rom: &Path, cfg: &Config) -> Result<LaunchSpec> 
     let preferred = cfg.players.get(&p.id);
     let (player, exe) = p.players.iter().filter(|x| Some(&x.id) == preferred)
         .chain(p.players.iter().filter(|x| Some(&x.id) != preferred))
-        .filter(|x| x.files.is_empty() || x.files.iter().any(|e| file.ends_with(&format!(".{}", e.to_lowercase()))))
-        .find_map(|x| Some((x, cfg.emulators.get(&x.emulator).filter(|e| !e.as_os_str().is_empty())?)))
+        .filter_map(|x| {
+            let exe = cfg.emulators.get(&x.emulator).filter(|e| !e.as_os_str().is_empty())?;
+            // A path set for one emulator may point at another one, which needs its own arguments.
+            let real = exe.file_name().and_then(|n| emulator_exe(&n.to_string_lossy())).filter(|(key, _)| *key != x.emulator)
+                .and_then(|(key, _)| p.players.iter().find(|y| y.emulator == key));
+            Some((real.unwrap_or(x), exe))
+        })
+        .find(|(x, _)| x.files.is_empty() || x.files.iter().any(|e| file.ends_with(&format!(".{}", e.to_lowercase()))))
         .with_context(|| format!("No emulator configured for {}", p.name))?;
     let home = exe.parent().filter(|d| !d.as_os_str().is_empty());
     let path = rom.to_string_lossy();
@@ -185,6 +191,7 @@ const EMULATORS: &[(&str, &[&str], &[&str])] = &[
     ("pcsx2", &["pcsx2-qt.exe", "pcsx2-qtx64.exe", "pcsx2-qtx64-avx2.exe"], &["PCSX2", "pcsx2", "PCSX2-Qt"]),
     ("rpcs3", &["rpcs3.exe"], &["RPCS3", "rpcs3"]),
     ("ryujinx", &["Ryujinx.exe"], &["Ryujinx", "ryujinx", "Ryujinx/publish", "publish"]),
+    ("suyu", &["suyu.exe"], &["suyu"]),
     ("duckstation", &["duckstation-qt-x64-ReleaseLTCG.exe", "duckstation-qt.exe"], &["DuckStation", "duckstation"]),
     ("ppsspp", &["PPSSPPWindows64.exe"], &["PPSSPP", "ppsspp"]),
     ("cemu", &["Cemu.exe"], &["Cemu", "cemu"]),
@@ -284,6 +291,19 @@ mod tests {
         assert_eq!(slashes(&launch_for(snes, rom, &cfg).unwrap().args[1]), "/ra/cores/bsnes_libretro.dll");
         assert!(launch_for(snes, Path::new("/roms/x.iso"), &cfg).is_err());
         assert_eq!(substitute("--path={file.dir}", &[("{file.dir}", "a b")]), "--path=a b");
+    }
+
+    #[test]
+    fn arguments_follow_the_program_not_the_slot() {
+        let (all, _) = load(Path::new("/nonexistent"));
+        let switch = all.iter().find(|p| p.id == "switch").unwrap();
+        let args = |key: &str, exe: &str| {
+            let mut cfg = Config::default();
+            cfg.emulators.insert(key.into(), exe.into());
+            launch_for(switch, Path::new("/roms/a.nsp"), &cfg).unwrap().args
+        };
+        for slot in ["ryujinx", "suyu"] { assert_eq!(args(slot, "/s/suyu.exe"), ["-f", "-g", "/roms/a.nsp"]) }
+        for exe in ["/r/Ryujinx.exe", "/r/renamed.exe"] { assert_eq!(args("ryujinx", exe), ["--fullscreen", "/roms/a.nsp"]) }
     }
 
     #[test]
