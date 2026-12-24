@@ -1,0 +1,123 @@
+@font-face { font-family: Poppins; font-weight: 500; font-display: swap; src: url(site/poppins-Medium.woff2) format("woff2") }
+@font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url(site/poppins-SemiBold.woff2) format("woff2") }
+@property --sky1 { syntax: "<color>"; inherits: true; initial-value: #04403c }
+@property --sky2 { syntax: "<color>"; inherits: true; initial-value: #04665f }
+
+:root {
+  color-scheme: dark;
+  --page: #0b1110; --card: #121a18; --raised: #1b2523; --line: rgb(232 240 237 / .09);
+  --text: #e8f0ed; --text2: #a3b2ad; --muted: #7f8f8a; --accent: #35d3ae;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+* { box-sizing: border-box }
+html { scroll-behavior: smooth; scroll-padding-top: 32px }
+body { margin: 0; background: var(--page); color: var(--text); font: 500 17px/1.6 Poppins, system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+h1, h2, h3, p, dl, dd, ol, figure { margin: 0 }
+h1, h2, h3 { font-weight: 600; text-wrap: balance }
+h1 { font-size: clamp(36px, 4.1vw, 60px); line-height: 1.1; letter-spacing: -.02em }
+h2 { font-size: clamp(28px, 2.7vw, 40px); line-height: 1.2; letter-spacing: -.015em }
+h3 { font-size: 20px; line-height: 1.4 }
+img { display: block; width: 100%; height: auto }
+a { color: inherit; text-underline-offset: 4px }
+b { font-weight: 600; color: var(--text) }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 8px }
+.skip { position: absolute; left: 16px; top: -64px; z-index: 5; padding: 12px 16px; background: var(--raised); border-radius: 8px }
+.skip:focus { top: 16px }
+
+/* Hero: the scene takes the colours of the focused game, like the app's backdrop */
+.hero { position: relative; overflow: hidden; min-height: 100svh; display: flex; flex-direction: column; isolation: isolate;
+  --sky1: #033a36; --sky2: #056a62; --orb: #e4ca66; --a: #98005f; --b: #6a0043; --c: #3d0026; --d: var(--page);
+  background: linear-gradient(var(--sky1), var(--sky2) 70%); transition: --sky1 .6s var(--ease), --sky2 .6s var(--ease) }
+.hero[data-scene=violet] { --sky1: #1f0450; --sky2: #430a9c; --orb: #74f6b0; --a: #857d00; --b: #5a5400; --c: #302d00 }
+.hero[data-scene=red] { --sky1: #4c0d14; --sky2: #8c1822; --orb: #7898ff; --a: #128a30; --b: #0c5c20; --c: #063512 }
+.scene { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1 }
+.scene > * { transition: fill .6s var(--ease) }
+.sun { fill: var(--orb) } .h1 { fill: var(--a) } .h2 { fill: var(--b) } .h3 { fill: var(--c) } .h4 { fill: var(--d) }
+
+header { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; max-width: 1440px; margin: 0 auto; padding: 24px 48px }
+.brand { font-size: 22px; font-weight: 600; text-decoration: none }
+nav { display: flex; gap: 32px }
+nav a { font-size: 15px; text-decoration: none; padding: 8px 0 }
+nav a:hover, footer a:hover { text-decoration: underline }
+
+.split { flex: 1; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 48px; align-items: center; width: 100%; max-width: 1440px; margin: 0 auto; padding: 24px 48px 96px }
+.intro p { margin-top: 20px; font-size: 18px; max-width: 34em }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px }
+.button { display: inline-flex; align-items: center; min-height: 48px; padding: 0 20px; border-radius: 12px; font-size: 16px; font-weight: 600; text-decoration: none; white-space: nowrap;
+  background: rgb(8 14 13 / .62); border: 1px solid rgb(232 240 237 / .16); transition: background-color .15s, transform .15s var(--ease) }
+.button:hover { background: rgb(8 14 13 / .82) }
+.button:active { transform: scale(.98) }
+.button.main { background: #f0f6f3; border-color: #f0f6f3; color: #0b1110 }
+.button.main:hover { background: #d6e2dd }
+
+.device { position: relative; filter: drop-shadow(0 32px 32px rgb(0 0 0 / .38)) }
+.device svg { display: block; width: 100% }
+.shell { fill: #161a1a; stroke: rgb(255 255 255 / .16); stroke-width: 2 }
+.stick circle { fill: #0b0e0e } .stick .cap { fill: #262c2b }
+.pad { fill: #2a302f } .face circle { fill: #2a302f }
+.letters text { fill: #c4cfcb; font: 600 22px Poppins, sans-serif; text-anchor: middle }
+.screen { position: absolute; left: 15.38%; top: 7.14%; width: 69.24%; aspect-ratio: 16 / 9; border-radius: 1.2% / 2.1%; overflow: hidden; background: #000 }
+.screen img { position: absolute; inset: 0; opacity: 0; transition: opacity .5s var(--ease) }
+.hero[data-scene=teal] [data-shot=teal], .hero[data-scene=violet] [data-shot=violet], .hero[data-scene=red] [data-shot=red] { opacity: 1 }
+
+.tiles { display: flex; justify-content: center; gap: 16px; margin-top: 24px }
+.tiles button { width: 128px; padding: 0; background: none; border: 0; color: var(--text); font: 500 13px/1.4 Poppins, sans-serif; cursor: pointer }
+.art { display: block; position: relative; overflow: hidden; width: 80px; height: 80px; margin: 0 auto 8px; border-radius: 16px; border: 3px solid #161a1a; outline: 3px solid transparent; outline-offset: 1px; transition: outline-color .15s;
+  background: radial-gradient(circle at 66% 38%, var(--orb) 0 14px, transparent 15px), var(--sky) }
+.art::before, .art::after { content: ""; position: absolute; border-radius: 50% }
+.art::before { width: 120px; height: 80px; left: -36px; top: 42px; background: var(--a); box-shadow: 44px 12px 0 var(--b) }
+.art::after { width: 120px; height: 60px; left: -48px; top: 60px; background: var(--c) }
+.tiles [aria-checked=true] .art, .tiles button:focus-visible .art { outline-color: var(--accent) }
+.tiles button:focus-visible { outline: none; text-decoration: underline }
+
+/* Page */
+main > section { max-width: 1440px; margin: 0 auto; padding: 0 48px; margin-top: 128px }
+.hero + main > section:first-child { margin-top: 96px }
+section p { color: var(--text2); margin-top: 16px; max-width: 36em }
+.feature { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 64px; align-items: center }
+.flip > div { order: 2 } .flip { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr) }
+figure img { border-radius: 16px; border: 1px solid var(--line) }
+.wall { display: grid; grid-template-columns: 2fr 1fr; gap: 24px; margin-top: 40px }
+.wall .wide { grid-row: span 2 }
+figcaption { margin-top: 8px; font-size: 14px; color: var(--muted) }
+.more dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px 48px; margin-top: 40px }
+dt { font-weight: 600; font-size: 18px } dd { margin-top: 4px; color: var(--text2); font-size: 16px }
+kbd { display: inline-block; padding: 0 8px; border-radius: 6px; background: #b9c4c0; color: #16201e; font: 600 12px/20px Poppins, sans-serif }
+kbd.round { padding: 0; width: 20px; text-align: center; border-radius: 10px }
+
+.scroll { margin-top: 32px; overflow-x: auto }
+table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 16px }
+th, td { text-align: left; padding: 16px 24px 16px 0; border-top: 1px solid var(--line); vertical-align: top }
+thead > tr > * { border-top: 0; font-weight: 600 }
+tbody th { width: 30%; font-weight: 500 } tbody td { color: var(--text2); width: 35% }
+
+.ways { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 40px }
+.ways > div { display: flex; flex-direction: column; align-items: flex-start; padding: 32px; border-radius: 20px; background: var(--card); border: 1px solid var(--line) }
+ol { flex: 1; margin: 16px 0 32px; padding-left: 24px; color: var(--text2) } li { padding-left: 4px } li + li { margin-top: 12px } li::marker { color: var(--accent); font-weight: 600 }
+code { font: 500 .88em ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; color: var(--text); overflow-wrap: anywhere }
+.honest p { max-width: 44em }
+.honest a { color: var(--text) }
+
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 48px; width: min(1344px, 100% - 96px); margin: 128px auto 0; padding: 32px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px }
+footer p { max-width: 46em } footer a { color: var(--text2); text-decoration: none; margin-right: 24px } footer a:last-child { margin: 0 }
+.hints { position: fixed; right: 24px; bottom: 24px; z-index: 4; padding: 12px 16px; border-radius: 16px; background: rgb(18 26 24 / .94); border: 1px solid var(--line); font-size: 14px }
+.hints kbd { margin: 0 4px 0 12px } .hints kbd:first-child { margin-left: 0 } .hints kbd + kbd { margin-left: 0 }
+
+@media (max-width: 960px) {
+  header, .split, main > section { padding-left: 20px; padding-right: 20px }
+  nav a:not(.quiet), .sun { display: none }
+  .hero { min-height: 0 }
+  .split { grid-template-columns: 1fr; gap: 40px; padding-top: 32px; padding-bottom: 80px }
+  main > section { margin-top: 80px }
+  .feature, .flip { grid-template-columns: 1fr; gap: 24px } .flip > div { order: 0 }
+  .wall, .ways { grid-template-columns: 1fr } .more dl { grid-template-columns: 1fr 1fr; gap: 32px 24px }
+  .ways > div { padding: 24px }
+  footer { width: auto; margin: 80px 20px 0 }
+}
+@media (max-width: 560px) {
+  .more dl { grid-template-columns: 1fr }
+  .actions .button { flex: 1 1 100%; justify-content: center }
+  table { min-width: 0; font-size: 14px } th, td { padding: 12px 12px 12px 0 }
+  .tiles { gap: 8px } .tiles button { width: 104px }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } *, *::before, *::after { transition: none !important } }

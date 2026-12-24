@@ -52,9 +52,9 @@ fn rates(cur: Mode, all: &[Mode]) -> Vec<u32> {
 }
 
 #[cfg(not(windows))]
-pub fn read() -> Status { Status::default() }
+mod linux;
 #[cfg(not(windows))]
-pub fn set(_s: Set) -> Result<()> { super::unsupported() }
+pub use linux::{read, set};
 #[cfg(windows)]
 pub use win::{read, set};
 

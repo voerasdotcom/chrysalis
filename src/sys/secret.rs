@@ -1,4 +1,4 @@
-//! API keys, encrypted per Windows user with DPAPI.
+//! API keys. Windows encrypts them per user with DPAPI. On Linux only the file's rights protect them, like the keys of most programs there.
 use anyhow::{Result, ensure};
 use std::{io::ErrorKind, path::{Path, PathBuf}};
 
@@ -29,6 +29,13 @@ pub fn set(dir: &Path, name: &str, value: &str) -> Result<()> {
     let blob = crypt(value.as_bytes(), true)?;
     std::fs::create_dir_all(dir.join("secrets"))?;
     let tmp = path.with_extension("tmp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let _ = std::fs::remove_file(&tmp);
+        std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?, &blob)?;
+    }
+    #[cfg(not(unix))]
     std::fs::write(&tmp, blob)?;
     Ok(std::fs::rename(tmp, path)?)
 }
@@ -47,7 +54,7 @@ fn crypt(data: &[u8], protect: bool) -> Result<Vec<u8>> {
     }
 }
 #[cfg(not(windows))]
-fn crypt(_: &[u8], _: bool) -> Result<Vec<u8>> { super::unsupported() }
+fn crypt(data: &[u8], _: bool) -> Result<Vec<u8>> { Ok(data.to_vec()) }
 
 #[cfg(test)]
 mod tests {

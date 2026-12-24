@@ -72,7 +72,7 @@ pub enum AppCmd {
     AddToFolder(i64, Vec<GameId>), RemoveFromFolder(i64, Vec<GameId>),
     SaveLayout(usize, Vec<Placed>),
     SetWatchedRoot(PathBuf, WatchRule), RemoveWatchedRoot(i64),
-    /// Opens the Windows folder picker; the result arrives as `Ctx::picked`.
+    /// Opens the folder picker; the result arrives as `Ctx::picked`.
     PickFolder(&'static str), PickFile(&'static str),
     OpenUri(String),
     /// Minimise (keep running) or close, leaving a usable desktop.
@@ -117,6 +117,8 @@ pub struct Ctx {
     pub busy: Option<(String, Option<f32>)>,
     /// Last picker result, tagged with the id passed to PickFolder / PickFile. Take it when consumed.
     pub picked: Option<(&'static str, PathBuf)>,
+    /// Windows-only pages and controls are shown.
+    pub windows: bool,
     /// This copy can update itself.
     pub updater: bool,
     /// Version that is downloaded and ready.
@@ -142,7 +144,7 @@ pub enum GridReq { Add(ItemRef), Edit, Select, Focus(GameId) }
 impl Ctx {
     pub fn new(cfg: Config, theme: Theme) -> Self {
         Self { cfg, theme, themes: vec!["default".into()], games: vec![], folders: vec![], sessions: vec![], layouts: vec![], roots: vec![], platforms: vec![], shots: vec![],
-            status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], achievements: Default::default(), busy: None, picked: None, import_plan: None, downloads: None, updater: false, update: None, optimize: None, t: 0., dt: 0., cmds: vec![],
+            status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], achievements: Default::default(), busy: None, picked: None, import_plan: None, downloads: None, windows: cfg!(windows), updater: false, update: None, optimize: None, t: 0., dt: 0., cmds: vec![],
             rev: 1, grid_req: None, playing: None }
     }
     pub fn send(&mut self, c: AppCmd) { self.cmds.push(c) }

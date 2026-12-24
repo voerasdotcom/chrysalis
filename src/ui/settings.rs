@@ -5,6 +5,8 @@ use crate::{config::{GameButton, Material, RowStyle, ThemeMode}, gfx::{draw::*, 
 const CATS: [(&str, Icon); 6] = [("Personalization", Icon::Palette), ("Library & Data", Icon::Folder), ("Integrations", Icon::Lock),
     ("Handheld Hardware", Icon::Handheld), ("Desktop", Icon::Desktop), ("System & Advanced", Icon::Settings)];
 const HARDWARE: usize = 3;
+/// Categories that this system has. Hardware controls and desktop changes are for Windows.
+fn cats(ctx: &Ctx) -> Vec<usize> { (0..CATS.len()).filter(|i| ctx.windows || ![HARDWARE, 4].contains(i)).collect() }
 
 const ACCENTS: [(&str, &str, &str); 5] = [("Mint", "#72DA8A", "#00CFB9"), ("Blue", "#7CC0FF", "#3D7BF0"), ("Violet", "#B49CFB", "#6A5BE8"),
     ("Coral", "#FF9FA8", "#F4607A"), ("Orange", "#FFC06A", "#F98B45")];
@@ -212,7 +214,7 @@ impl Settings {
                     add(toggle("Backdrop follows focus", c.backdrop_follows_focus), Key::Backdrop);
                 }
                 1 => {
-                    for (i, (name, on)) in [("Steam", c.scan_steam), ("Xbox", c.scan_xbox), ("Epic Games", c.scan_epic), ("GOG", c.scan_gog)].into_iter().enumerate() {
+                    for (i, (name, on)) in [("Steam", c.scan_steam), ("Xbox", c.scan_xbox), ("Epic Games", c.scan_epic), ("GOG", c.scan_gog)].into_iter().take(if ctx.windows { 4 } else { 1 }).enumerate() {
                         add(toggle(name, on).detail("Stores").icon(Icon::Gamepad), Key::Store(i));
                     }
                     for r in &ctx.roots {
@@ -292,13 +294,15 @@ impl Settings {
                 }
                 _ => {
                     add(toggle("Game Session Tracking", c.playtime_tracking).icon(Icon::Clock), Key::Tracking);
-                    add(toggle("Start with Windows", c.start_with_windows).icon(Icon::Power), Key::Startup);
+                    add(toggle(if ctx.windows { "Start with Windows" } else { "Start when I sign in" }, c.start_with_windows).icon(Icon::Power), Key::Startup);
+                    if ctx.windows {
                     let hold = GameButton::ALL.iter().find(|b| b.0 == c.game_button).map_or("Off", |b| b.1);
                     add(choice("In-game menu", hold).detail("Media, controller settings and exit, while a game runs").icon(Icon::Gamepad), Key::GameButton);
+                    }
                     add(toggle("24-hour clock", c.clock_24h), Key::Clock24);
                     let version = format!("This is version {}", env!("CARGO_PKG_VERSION"));
                     add(toggle("Automatic updates", c.auto_update).icon(Icon::Refresh).enabled(ctx.updater)
-                        .detail(if ctx.updater { "Downloads in the background and installs when Chrysalis closes" } else { "Only for copies installed with ChrysalisSetup.exe" }), Key::AutoUpdate);
+                        .detail(if ctx.updater { "Downloads in the background and installs when Chrysalis closes" } else { "Only for copies installed with ChrysalisSetup" }), Key::AutoUpdate);
                     match &ctx.update {
                         Some(v) => add(Row::new(format!("Install Chrysalis {v} now"), Value::Chevron).detail(version + ". Chrysalis closes and starts again").icon(Icon::Download), Key::InstallUpdate),
                         None => add(Row::new("Check for updates", Value::None).detail(version).icon(Icon::Download).enabled(ctx.updater), Key::CheckUpdate),
@@ -541,12 +545,14 @@ impl Screen for Settings {
                 self.back();
             }
             Action::Lb | Action::Rb => {
-                self.category((self.cat + if a == Action::Lb { CATS.len() - 1 } else { 1 }) % CATS.len());
+                let cats = cats(ctx);
+                let at = cats.iter().position(|c| *c == self.cat).unwrap_or(0);
+                self.category(cats[(at + if a == Action::Lb { cats.len() - 1 } else { 1 }) % cats.len()]);
                 ctx.sfx(Sfx::Navigate);
             }
             Action::Click(x, y) if x < 440. && y >= 141. => {
                 let i = ((y - 141.) / 92.) as usize;
-                if i < CATS.len() { self.category(i) }
+                if let Some(cat) = cats(ctx).get(i) { self.category(*cat) }
             }
             Action::X if self.removable() => {
                 let key = self.rows(ctx).into_iter().nth(self.list.sel).map(|r| r.1);
@@ -575,9 +581,10 @@ impl Screen for Settings {
         let t = &ctx.theme;
         dl.text(Rect::new(60., 34., 380., 60.), "Settings", TITLE, Weight::SemiBold, t.accent.1, Align::Left);
         panel(dl, ctx, Rect::new(40., 120., 400., 860.), RADIUS);
-        for (i, (name, icon)) in CATS.into_iter().enumerate() {
+        for (i, cat) in cats(ctx).into_iter().enumerate() {
+            let (name, icon) = CATS[cat];
             let c = Rect::new(50., 141. + i as f32 * 92., 380., 82.);
-            if i == self.cat { dl.push(Cmd::Rect { r: c, radius: 20., fill: t.text.alpha(0.08).into(), border: 4., border_fill: t.selection, shadow: None }) }
+            if cat == self.cat { dl.push(Cmd::Rect { r: c, radius: 20., fill: t.text.alpha(0.08).into(), border: 4., border_fill: t.selection, shadow: None }) }
             dl.icon(Rect::new(c.x + 24., c.y + 21., 40., 40.), icon, t.accent.1);
             dl.text(Rect::new(c.x + 80., c.y, 290., c.h), name, 24., Weight::SemiBold, t.text, Align::Left);
         }
@@ -665,6 +672,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn linux_skips_windows_pages() {
+        let mut ctx = kit::sample::ctx();
+        ctx.windows = false;
+        let mut s = Settings { cat: 2, ..Default::default() };
+        s.handle(Action::Rb, &mut ctx);
+        assert_eq!(s.cat, 5);
+        assert!(s.rows(&ctx).iter().all(|r| !r.0.title.contains("Windows") && r.0.title != "In-game menu"));
+        s.handle(Action::Click(200., 141. + 92. * 3.5), &mut ctx);
+        assert_eq!(s.cat, 5, "the last one on the list");
+        s.handle(Action::Rb, &mut ctx);
+        assert_eq!(s.cat, 0);
     }
 
     fn row_of(s: &Settings, ctx: &Ctx, title: &str) -> usize { s.rows(ctx).iter().position(|r| r.0.title == title).unwrap() }

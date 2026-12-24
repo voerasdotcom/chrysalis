@@ -24,7 +24,10 @@ pub(crate) fn root() -> Option<PathBuf> {
         .find(|p| p.is_dir())
 }
 #[cfg(not(windows))]
-pub(crate) fn root() -> Option<PathBuf> { None }
+pub(crate) fn root() -> Option<PathBuf> {
+    let home = std::env::home_dir()?;
+    [".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"].iter().map(|d| home.join(d)).find(|d| d.join("steamapps").is_dir())
+}
 
 #[derive(Debug, PartialEq)]
 enum Vdf { Str(String), Obj(Vec<(String, Vdf)>) }

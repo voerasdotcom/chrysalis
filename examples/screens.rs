@@ -37,6 +37,7 @@ fn sample(dir: &Path) -> Ctx {
     db.upsert_scan(&found, &[], &[]).unwrap();
     let cfg = Config { setup_done: true, ..Default::default() };
     let mut c = Ctx::new(cfg.clone(), resolve_theme(dir, &cfg));
+    c.windows = std::env::var_os("LINUX").is_none();
     c.games = db.games().unwrap();
     std::thread::scope(|s| for (i, g) in c.games.iter_mut().enumerate() { s.spawn(move || {
         if i % 9 != 8 {
@@ -102,6 +103,10 @@ fn main() {
 
     let mut c = fresh(&|_| {});
     st.shot("home_dark", &mut c, &mut [home()], &mv(Dir::Down, 1));
+    // For the website: games without a real name.
+    for (name, right) in [("web_home_a", 3), ("web_home_b", 5), ("web_home_c", 4)] { st.shot(name, &mut fresh(&|_| {}), &mut [home()], &[mv(Dir::Down, 1), mv(Dir::Right, right)].concat()) }
+    st.shot("web_flow", &mut fresh(&|c| { c.zoom = 0; c.row_style = RowStyle::CoverFlow }), &mut [home()], &mv(Dir::Right, 10));
+    st.shot("web_carousel", &mut fresh(&|c| { c.zoom = 0; c.row_style = RowStyle::Carousel }), &mut [home()], &mv(Dir::Right, 14));
     st.shot("home_page2", &mut c, &mut [home()], &[Action::Rb]);
     st.shot("home_edit", &mut c, &mut [home()], &[]);
     let mut l = fresh(&|c| c.theme_mode = ThemeMode::Light);

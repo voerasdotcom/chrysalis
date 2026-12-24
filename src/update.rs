@@ -12,7 +12,8 @@ use ureq::ResponseExt;
 
 /// "owner/name", set by release.sh. A build made without it has no updater.
 const REPO: Option<&str> = option_env!("GITHUB_REPOSITORY");
-const INSTALLER: &str = "ChrysalisSetup.exe";
+/// The Linux one is packed, because a downloaded file is not allowed to run there.
+const INSTALLER: &str = if cfg!(windows) { "ChrysalisSetup.exe" } else { "ChrysalisSetup-linux-x86_64.tar.gz" };
 const MAX_SIZE: u64 = 200 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -97,7 +98,7 @@ pub fn check(dir: &Path) -> Result<Option<Update>> {
     let url = format!("https://github.com/{repo}/releases/download/{tag}/{INSTALLER}");
     let hash = checksum_in(&page(&format!("{url}.sha256"))?.body_mut().with_config().limit(1 << 10).read_to_string()?).context("The release has no checksum")?;
     let dir = dir.join("update");
-    let installer = dir.join(format!("ChrysalisSetup-{version}.exe"));
+    let installer = dir.join(format!("ChrysalisSetup-{version}.{}", if cfg!(windows) { "exe" } else { "tar.gz" }));
     if sha256(&installer).is_ok_and(|h| h == hash) { return Ok(Some(Update { version, installer })) }
     // Only this module writes here: earlier installers and broken downloads.
     let _ = std::fs::remove_dir_all(&dir);
@@ -110,11 +111,22 @@ pub fn check(dir: &Path) -> Result<Option<Update>> {
 
 /// Starts the installer, which waits for this program to close.
 pub fn install(u: &Update, relaunch: bool) -> Result<()> {
+    #[cfg(windows)]
     let mut c = std::process::Command::new(&u.installer);
+    #[cfg(not(windows))]
+    let mut c = std::process::Command::new(unpack(&u.installer)?);
     c.arg("--silent");
     if relaunch { c.arg("--relaunch"); }
     c.spawn().context("The update could not be started")?;
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn unpack(p: &Path) -> Result<PathBuf> {
+    let dir = p.parent().context("no folder")?;
+    let ok = std::process::Command::new("tar").arg("-xzf").arg(p).arg("-C").arg(dir).status().context("tar is not installed")?.success();
+    ensure!(ok, "The update could not be unpacked");
+    Ok(dir.join("ChrysalisSetup"))
 }
 
 #[cfg(test)]

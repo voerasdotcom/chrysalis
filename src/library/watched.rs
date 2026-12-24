@@ -66,10 +66,15 @@ pub(super) fn clean_title(raw: &str, rom: bool) -> String {
     if s.is_empty() { raw.to_owned() } else { s.to_owned() }
 }
 
+/// A Linux program. Most have no extension at all, so only the usual forms of game downloads count.
+fn native(p: &Path) -> bool {
+    cfg!(not(windows)) && (matches!(extension(p).as_str(), "appimage" | "x86_64") || p.file_name().is_some_and(|n| n == "start.sh"))
+}
+
 fn spec(exe: PathBuf, track_dir: Option<PathBuf>) -> LaunchSpec {
     let cwd = exe.parent().map(Path::to_path_buf);
     // Shortcuts, scripts and links are for the shell to open.
-    let target = if extension(&exe) == "exe" { LaunchTarget::Exe(exe) } else { LaunchTarget::Shell(exe.to_string_lossy().into_owned()) };
+    let target = if extension(&exe) == "exe" || native(&exe) { LaunchTarget::Exe(exe) } else { LaunchTarget::Shell(exe.to_string_lossy().into_owned()) };
     LaunchSpec { target, args: vec![], cwd, pre: None, post: None, track_dir, env: vec![] }
 }
 
@@ -133,8 +138,8 @@ fn subfolder_game(dir: &Path, folder: &str, rule: &WatchRule, skip: &[String]) -
     }
     let (entries, _) = walk(dir, DEPTH, GAME_ENTRIES)?;
     let mut exes: Vec<(i32, &Entry)> = entries.iter()
-        .filter(|e| !e.is_dir && extension(&e.path) == "exe" && !is_noise(&e.name, skip))
-        .map(|e| (score(folder, e.path.strip_prefix(dir).unwrap_or(&e.path), e.size), e))
+        .filter(|e| !e.is_dir && (extension(&e.path) == "exe" || native(&e.path)) && !is_noise(&e.name, skip))
+        .map(|e| (score(folder, e.path.strip_prefix(dir).unwrap_or(&e.path), e.size) + if native(&e.path) { 200 } else { 0 }, e))
         .filter(|(s, _)| *s > -50)
         .collect();
     exes.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.depth.cmp(&b.1.depth)).then_with(|| a.1.name.cmp(&b.1.name)));
@@ -173,7 +178,7 @@ fn flat(root: &WatchedRoot, skip: &[String]) -> Result<Vec<Found>> {
     let (entries, cut) = walk(&root.path, 0, ROOT_ENTRIES)?;
     ensure!(!cut, "too many items in {}", root.path.display());
     Ok(entries.into_iter()
-        .filter(|e| !e.is_dir && matches!(extension(&e.path).as_str(), "exe" | "lnk" | "bat" | "url") && !is_noise(&e.name, skip))
+        .filter(|e| !e.is_dir && (matches!(extension(&e.path).as_str(), "exe" | "lnk" | "bat" | "url") || native(&e.path)) && !is_noise(&e.name, skip))
         .map(|e| {
             let stem = e.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             // A .bat runs its game from the same folder; a link can point anywhere.
@@ -259,7 +264,7 @@ fn packaged(t: wiiu::Title, platforms: &[Platform], cfg: &Config) -> Option<Foun
 }
 
 pub(super) fn rom(path: &Path, title: String, p: &Platform, cfg: &Config) -> Found {
-    // Without a configured emulator the file is left to whatever Windows associates with it.
+    // Without a configured emulator the file is left to whatever the system associates with it.
     let launch = platforms::launch_for(p, path, cfg).unwrap_or_else(|_| LaunchSpec {
         target: LaunchTarget::Shell(path.to_string_lossy().into_owned()), args: vec![], cwd: None, pre: None, post: None, track_dir: None, env: vec![] });
     Found { source: Source::Rom, source_key: path.to_string_lossy().into_owned(), title, platform: p.id.clone(), launch, install_dir: None }

@@ -3,7 +3,7 @@ use super::{chrome::cycle, keyboard::{KeyEvent, Keyboard}, kit::*, settings::*, 
 use crate::gfx::{draw::*, icons::Icon};
 
 /// Where the app keeps its database, settings and artwork.
-const DATA_DIR: &str = "%LOCALAPPDATA%\\Chrysalis";
+const DATA_DIR: &str = if cfg!(windows) { "%LOCALAPPDATA%\\Chrysalis" } else { "~/.local/share/chrysalis" };
 
 const STEPS: [(&str, &str); 8] = [
     ("Welcome to Chrysalis", "A few choices to get your library ready. You can change all of them in Settings."),
@@ -13,7 +13,7 @@ const STEPS: [(&str, &str); 8] = [
     ("Watched folders", "Add folders that hold other games, then choose how each one is scanned."),
     ("ROMs and emulators", "Add your ROM folder. Emulator paths can be set in Settings > Library & Data."),
     ("SteamGridDB key", "Used to fetch artwork. You can skip this and add it later."),
-    ("Ready", "Finish to scan your library. Optional Windows changes live in Settings > Desktop."),
+    ("Ready", "Finish to scan your library. Nothing else on this device is changed."),
 ];
 
 #[derive(Clone)]
@@ -33,7 +33,7 @@ impl Wizard {
                 v.push((Row::new("Theme mode", Value::Choice(THEME_MODES.iter().find(|m| m.0 == c.theme_mode).map_or("", |m| m.1).into())), Key::Mode));
                 v.push((Row::new("Accent", Value::Choice(accent_name(ctx).into())).icon(Icon::Palette), Key::Accent));
             }
-            3 => for (i, (name, on)) in [("Steam", c.scan_steam), ("Xbox", c.scan_xbox), ("Epic Games", c.scan_epic), ("GOG", c.scan_gog)].into_iter().enumerate() {
+            3 => for (i, (name, on)) in [("Steam", c.scan_steam), ("Xbox", c.scan_xbox), ("Epic Games", c.scan_epic), ("GOG", c.scan_gog)].into_iter().take(if ctx.windows { 4 } else { 1 }).enumerate() {
                 v.push((Row::new(name, Value::Toggle(on)).icon(Icon::Gamepad), Key::Store(i)));
             },
             4 => {
@@ -51,7 +51,7 @@ impl Wizard {
                 v.push((Row::new("Enter key", Value::Text(state.into())).icon(Icon::Lock), Key::Secret));
             }
             7 => {
-                let stores = [c.scan_steam, c.scan_xbox, c.scan_epic, c.scan_gog].iter().filter(|x| **x).count();
+                let stores = [c.scan_steam, c.scan_xbox, c.scan_epic, c.scan_gog].iter().take(if ctx.windows { 4 } else { 1 }).filter(|x| **x).count();
                 v.push((Row::new("Stores to scan", Value::Text(stores.to_string())), Key::Info));
                 v.push((Row::new("Watched folders", Value::Text(ctx.roots.len().to_string())), Key::Info));
             }

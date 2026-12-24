@@ -114,10 +114,10 @@ impl QuickSettings {
         let mut v = vec![];
         if s.wifi != Radio::Absent { v.push((Row::new("Wi-Fi", Value::Toggle(on(s.wifi))).icon(Icon::Wifi), Quick::Wifi)) }
         if s.bluetooth != Radio::Absent { v.push((Row::new("Bluetooth", Value::Toggle(on(s.bluetooth))).icon(Icon::Bluetooth), Quick::Bluetooth)) }
-        v.push((match s.dnd {
+        if ctx.windows { v.push((match s.dnd {
             Some(d) => Row::new("Do Not Disturb", Value::Toggle(d)).icon(Icon::BellOff),
             None => Row::new("Do Not Disturb", Value::Chevron).detail("Open Windows notification settings").icon(Icon::BellOff),
-        }, Quick::Dnd));
+        }, Quick::Dnd)) }
         if let Some(x) = s.volume {
             let icon = if s.muted { Icon::VolumeMute } else { Icon::Volume };
             v.push((Row::new("Volume", Value::Slider(x, format!("{:.0}%", x * 100.))).icon(icon), Quick::Volume));

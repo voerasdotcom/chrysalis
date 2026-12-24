@@ -482,34 +482,9 @@ mod os {
     }
 }
 
-/// Enough to exercise the app during development.
 #[cfg(not(windows))]
-mod os {
-    use super::*;
-    use crate::model::LaunchTarget;
-    use std::{io, process::Child, sync::OnceLock};
-
-    pub fn now() -> f64 {
-        static T: OnceLock<Instant> = OnceLock::new();
-        T.get_or_init(Instant::now).elapsed().as_secs_f64()
-    }
-    pub fn spawn(c: &mut Command) -> io::Result<(Child, ())> { Ok((c.spawn()?, ())) }
-    pub fn kill(child: &mut Child, _: &()) {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-
-    pub struct Watch(Child);
-    impl Watch {
-        pub fn start(spec: &LaunchSpec) -> Result<Self> {
-            let LaunchTarget::Exe(exe) = &spec.target else { return crate::sys::unsupported() };
-            Ok(Self(command(exe, spec).spawn().with_context(|| format!("Could not start {}", exe.display()))?))
-        }
-        pub fn close(&mut self, _force: bool) { let _ = self.0.kill(); }
-        pub fn poll(&mut self) -> (bool, Front) { (matches!(self.0.try_wait(), Ok(None)), Front::Game) }
-        pub fn wait(&mut self) { std::thread::sleep(Duration::from_secs(1)) }
-    }
-}
+#[path = "launch/linux.rs"]
+mod os;
 
 #[cfg(test)]
 mod tests {

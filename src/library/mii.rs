@@ -31,8 +31,11 @@ fn data() -> Option<PathBuf> {
 /// None if the game does not run in Azahar.
 pub fn look(g: &Game) -> Option<Faces> { Some(faces(&own(azahar(g)?, &data()?), &data()?)) }
 
-/// Azahar keeps everything in a `user` folder beside it if there is one.
-fn own(exe: &Path, data: &Path) -> PathBuf { Some(exe.with_file_name("user")).filter(|p| p.is_dir()).unwrap_or_else(|| data.join(FOLDERS[0])) }
+/// Azahar keeps everything in a `user` folder beside it if there is one. A Flatpak has a data folder of its own.
+fn own(exe: &Path, data: &Path) -> PathBuf {
+    if let Some((id, home)) = super::platforms::flatpak_app(exe).zip(std::env::home_dir()) { return home.join(".var/app").join(id).join("data").join(FOLDERS[0]) }
+    Some(exe.with_file_name("user")).filter(|p| p.is_dir()).unwrap_or_else(|| data.join(FOLDERS[0]))
+}
 
 fn has(base: &Path) -> bool { std::fs::read_dir(base.join(TITLE).join("content")).is_ok_and(|d| d.flatten().any(|e| super::watched::extension(&e.path()) == "app")) }
 

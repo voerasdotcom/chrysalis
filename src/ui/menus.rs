@@ -142,21 +142,22 @@ pub fn recomps(projects: Vec<Project>, id: GameId) -> Menu {
         let source = match p.origin { Origin::Known => "Known to Chrysalis".into(), Origin::Listed => "From recomplauncher.com".into(), Origin::Search(stars) => format!("{stars} stars on GitHub") };
         let platform = p.platform.as_ref().map(|p| p.1.clone()).unwrap_or_default();
         m.row(Row::new(p.title.as_str(), Value::Choice(platform)).icon(if p.origin == Origin::Known { Icon::Check } else { Icon::Search }).detail(source),
-            move |_| Nav::Push(Box::new(recomp(p.clone(), id))));
+            move |ctx| Nav::Push(Box::new(recomp(p.clone(), id, ctx.windows))));
     }
     m
 }
 
-fn recomp(p: Project, id: GameId) -> Menu {
+fn recomp(p: Project, id: GameId, windows: bool) -> Menu {
     let mut m = Menu::new(p.title.clone());
     let url = p.url();
-    m.row(Row::new("Download and set up", Value::Text(p.size.clone())).icon(Icon::Download), move |_| {
+    // shortcut: installing knows only the Windows files of a release, add the Linux ones when `ports::pick` can choose them.
+    if windows { m.row(Row::new("Download and set up", Value::Text(p.size.clone())).icon(Icon::Download), move |_| {
         let mut lines = vec![format!("From github.com/{}", p.repo), "Its files go to your ports folder, and its setup may run once.".into()];
         if p.origin != Origin::Known { lines.push("Chrysalis has not checked this program. Install it only if you trust it.".into()) }
         lines.push("You need your own copy of the game.".into());
         lines.extend(wrap(&p.note, 78).into_iter().take(6));
         Nav::Replace(Box::new(Confirm::new(format!("Install {}?", p.title), lines, "Install", AppCmd::InstallRecomp(Box::new(p.clone()), id))))
-    });
+    }) }
     m.cmd(Icon::Search, "Open on GitHub", AppCmd::OpenUri(url));
     m
 }
@@ -176,7 +177,7 @@ pub fn start(ctx: &Ctx) -> Menu {
         m.cmd(Icon::Gamepad, "Current game", AppCmd::GameMenu);
         exits(&mut m, ctx.game(id).map_or("the game".into(), |g| g.title.clone()), Nav::Replace);
     }
-    m.add(Icon::Desktop, "Exit to Desktop", |ctx| { ctx.send(AppCmd::ExitToDesktop { close: false }); Nav::Pop });
+    if ctx.windows { m.add(Icon::Desktop, "Exit to Desktop", |ctx| { ctx.send(AppCmd::ExitToDesktop { close: false }); Nav::Pop }) }
     m.add(Icon::Sun, "Quick Settings", |_| Nav::Replace(Box::new(chrome::QuickSettings::default())));
     m.add(Icon::Edit, "Edit Grid", |ctx| { ctx.grid_req = Some(GridReq::Edit); Nav::Home });
     m.add(Icon::Plus, "New", |ctx| Nav::Replace(Box::new(new_item(ctx))));
@@ -190,7 +191,7 @@ pub fn start(ctx: &Ctx) -> Menu {
         }
         Nav::Replace(Box::new(m))
     });
-    m.add(Icon::Bolt, "Optimize Handheld", |_| Nav::Replace(Box::new(optimize::Optimize::default())));
+    if ctx.windows { m.add(Icon::Bolt, "Optimize Handheld", |_| Nav::Replace(Box::new(optimize::Optimize::default()))) }
     m.add(Icon::Settings, "Settings", |_| Nav::Replace(Box::new(settings::Settings::default())));
     m.add(Icon::Power, "Close Chrysalis", |ctx| { ctx.send(AppCmd::ExitToDesktop { close: true }); Nav::Pop });
     m

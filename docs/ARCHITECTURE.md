@@ -1,6 +1,6 @@
 # Architecture
 
-Chrysalis is a native Windows 11 handheld frontend modelled on Cocoon Shell 3.x in Single-Screen Mode.
+Chrysalis is a native handheld frontend for Windows 11 and Linux, modelled on Cocoon Shell 3.x in Single-Screen Mode.
 It is an independent project and contains no Cocoon code, artwork or configuration files.
 
 ## Upstream facts checked (24 December 2026)
@@ -16,7 +16,7 @@ Our choices: focus-driven backdrop (on, can be turned off), four zoom levels, wi
 
 ## Stack
 
-Rust, `wgpu` on Direct3D 12, `winit`, `glyphon` for text, SQLite. No web view.
+Rust, `wgpu` on Direct3D 12 or Vulkan, `winit`, `glyphon` for text, SQLite. No web view.
 
 Slint and Tauri were rejected because glass, Cover Flow and backdrop transitions need custom shader passes over
 the live scene, and a web view costs memory and start-up time that a handheld does not have to spare.
@@ -38,7 +38,7 @@ db.rs schema.sql  SQLite, migrations through PRAGMA user_version
 model.rs config.rs theme.rs audio.rs
 ```
 
-`ui` depends on `gfx::draw`, never on `gfx::renderer`. `sys` has non-Windows fallbacks, so the UI runs on Linux.
+`ui` depends on `gfx::draw`, never on `gfx::renderer`. `sys` has a Windows and a Linux version of pad, launch, status and desktop. Hardware control and ricing are Windows only, and `Ctx::windows` hides their pages elsewhere.
 
 ## Threads
 
@@ -52,4 +52,4 @@ Windows changes). One thread polls status. One thread lives as long as a game se
 - **While a game runs** nothing is drawn, the audio device is released, polling stops, and the session thread sleeps between checks.
 - **Hardware writes** come only from an explicit action, are clamped, and are refused on unknown models.
 - **Desktop ricing** runs only from its button in Settings. The snapshot reaches disk before the first change. `explorer.exe` stays the Windows shell.
-- **API keys** are encrypted with DPAPI and are never written to `settings.json` or logs.
+- **API keys** are encrypted with DPAPI on Windows, are files only the user can read on Linux, and are never written to `settings.json` or logs.

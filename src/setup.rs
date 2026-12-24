@@ -1,12 +1,18 @@
-//! The installer is this program under another name: `ChrysalisSetup*.exe` copies itself to the user's Programs folder,
+//! The installer is this program under another name: `ChrysalisSetup*` copies itself to the user's Programs folder,
 //! adds shortcuts and an entry in "Installed apps", and starts the copy. Nothing here needs administrator rights.
 //! `--silent` asks nothing (updates), `--relaunch` starts the new version afterwards, `--uninstall` removes it again.
-use anyhow::Result;
-use std::path::{Path, PathBuf};
+use crate::app::Paths;
+use anyhow::{Result, bail};
+use std::{fs, path::{Path, PathBuf}, time::{Duration, Instant}};
 
 fn is_setup(exe: &Path) -> bool { exe.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase().starts_with("chrysalissetup")) }
 
-pub fn install_dir() -> Option<PathBuf> { std::env::var_os("LOCALAPPDATA").map(|d| Path::new(&d).join("Programs").join("Chrysalis")) }
+pub fn install_dir() -> Option<PathBuf> {
+    if cfg!(windows) { return std::env::var_os("LOCALAPPDATA").map(|d| Path::new(&d).join("Programs").join("Chrysalis")) }
+    // Some systems have /home as a link, and a running program only knows its real path.
+    let dir = std::env::home_dir()?.join(".local/bin");
+    Some(dir.canonicalize().unwrap_or(dir))
+}
 
 /// This copy was installed, so updates know what to replace.
 pub fn is_installed() -> bool { std::env::current_exe().ok().zip(install_dir()).is_some_and(|(e, d)| e.parent() == Some(d.as_path())) }
@@ -20,19 +26,27 @@ pub fn run() -> Result<bool> {
     Ok(true)
 }
 
-#[cfg(not(windows))]
-mod os {
-    use super::*;
-    pub fn install(_silent: bool, _relaunch: bool) -> Result<()> { crate::sys::unsupported() }
-    pub fn uninstall(_silent: bool) -> Result<()> { crate::sys::unsupported() }
+/// The running app holds this lock until it has closed.
+fn wait_closed() -> Result<()> {
+    let Some(lock) = Paths::new().ok().map(|p| p.dir).map(|d| d.join("instance.lock")).filter(|p| p.exists()) else { return Ok(()) };
+    let start = Instant::now();
+    while !fs::File::open(&lock).is_ok_and(|f| f.try_lock().is_ok()) {
+        if start.elapsed() > Duration::from_secs(20) { bail!("Chrysalis is still running. Close it, then try again") }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Ok(())
 }
+
+#[cfg(not(windows))]
+#[path = "setup/linux.rs"]
+mod os;
 
 #[cfg(windows)]
 mod os {
     use super::*;
-    use crate::{app::Paths, sys::desktop};
-    use anyhow::{Context, bail, ensure};
-    use std::{fs, os::windows::process::CommandExt, process::Command, time::{Duration, Instant}};
+    use crate::sys::desktop;
+    use anyhow::{Context, ensure};
+    use std::{os::windows::process::CommandExt, process::Command};
     use windows::Win32::{Foundation::ERROR_FILE_NOT_FOUND, System::{Com::*, Registry::*, Threading::CREATE_NO_WINDOW}, UI::Shell::*, UI::WindowsAndMessaging::*};
     use windows::core::{GUID, HSTRING, Interface, w};
 
@@ -42,17 +56,6 @@ mod os {
     fn ask(text: &str) -> bool { unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Chrysalis"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES } }
 
     fn data_dir() -> Option<PathBuf> { Paths::new().ok().map(|p| p.dir) }
-
-    /// The running app holds this lock until it has closed.
-    fn wait_closed() -> Result<()> {
-        let Some(lock) = data_dir().map(|d| d.join("instance.lock")).filter(|p| p.exists()) else { return Ok(()) };
-        let start = Instant::now();
-        while !fs::File::open(&lock).is_ok_and(|f| f.try_lock().is_ok()) {
-            if start.elapsed() > Duration::from_secs(20) { bail!("Chrysalis is still running. Close it, then try again") }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        Ok(())
-    }
 
     fn folder(id: &GUID) -> Result<PathBuf> {
         unsafe {

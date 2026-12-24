@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "chrysalis"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -403,6 +403,7 @@ dependencies = [
  "flate2",
  "glyphon",
  "image",
+ "libc",
  "log",
  "md-5",
  "pollster",

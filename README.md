@@ -1,6 +1,8 @@
 # Chrysalis
 
-A native, controller-first game frontend for Windows 11 handhelds, modelled on Cocoon Shell 3.x in Single-Screen Mode.
+**[chrysalis.coded.horse](https://chrysalis.coded.horse)**
+
+A native, controller-first game frontend for Windows 11, SteamOS and Linux handhelds, modelled on Cocoon Shell 3.x in Single-Screen Mode.
 It is an independent project. It contains no Cocoon code, artwork or configuration files.
 
 **Status: early version.** It runs on a ROG Xbox Ally, but many parts have only been tested off the device. See "Not verified yet" below.
@@ -14,9 +16,19 @@ It is not code-signed, so Windows SmartScreen may show a warning first: choose *
 Chrysalis looks for new releases in the background, checks the download against the SHA-256 published with the release, and installs it when you close Chrysalis.
 **Settings > System & Advanced** has the switch, a manual check and **Install now**.
 
-To release a version: change `version` in `Cargo.toml`, commit, push, and run `./release.sh`. It tests, builds and uploads the installer.
+### SteamOS and Linux
 
-Your library, settings, artwork and log are in `%LOCALAPPDATA%\Chrysalis`. Removing the app keeps them, so delete that folder
+1. In Desktop Mode, download `ChrysalisSetup-linux-x86_64.tar.gz` from the latest release and extract it.
+2. Start `ChrysalisSetup`. It installs to `~/.local/bin` for your user, without a password, and adds a menu entry.
+3. On SteamOS and Bazzite it then offers to add Chrysalis to Steam. Say yes to start it in Game Mode.
+   On other systems, use **Add a Non-Steam Game** in Steam.
+
+It needs a 64-bit PC with Vulkan and glibc 2.35 or newer. The menu entry has **Uninstall Chrysalis** in its right-click menu.
+See [Differences on Linux](#differences-on-linux) for what is missing there.
+
+To release a version: change `version` in `Cargo.toml`, commit, push, and run `./release.sh`. It tests, builds and uploads the installers.
+
+Your library, settings, artwork and log are in `%LOCALAPPDATA%\Chrysalis`, or `~/.local/share/chrysalis` on Linux. Removing the app keeps them, so delete that folder
 yourself if you want them gone. If you applied desktop changes, use **Restore Stock Windows** before you remove the app.
 
 ## Controls
@@ -52,7 +64,7 @@ Games appear without any key. Artwork needs at least one, in **Settings > Integr
 - **IGDB**: client ID and secret. Gives descriptions and time to beat.
 - **ScreenScraper**: user, password and developer credentials. For ROMs.
 
-Keys are encrypted for your Windows account and are never written to the settings file or the log.
+On Windows, keys are encrypted for your account. They are never written to the settings file or the log.
 HowLongToBeat does not allow automated access, so time to beat comes from IGDB.
 
 ## RetroAchievements
@@ -137,6 +149,16 @@ Legion Go and MSI Claw get CPU boost and display controls. Other models get no h
 Turn off Handheld Companion or similar tools first: two programs that set power limits work against each other.
 Changing the VRAM size needs a restart and asks first.
 
+## Differences on Linux
+
+- **Emulators** come from Flathub, for your user only. Packages, AppImages in `~/Applications`, and `~/Emulators` are found too. A Flatpak emulator may read the folder of the game it starts, for that run only.
+- **Stores**: only Steam is scanned. Epic, GOG and Xbox games have no official Linux launcher.
+- **Windows games** in watched folders start with `umu-run` or `wine` if one is installed. Native games count if they are an AppImage, a `.x86_64` file or have a `start.sh`.
+- **Recomps**: the search works, but opens the GitHub page instead of installing.
+- **No in-game menu button**, because Linux does not let a program come to the front by itself. Switch to Chrysalis with the Steam menu or your desktop; the running game is then in its Menu, with Exit game and Force exit.
+- **Not there**: Optimize Handheld, desktop changes, handheld hardware controls, refresh rate and Do Not Disturb.
+- **API keys** are not encrypted. They are in files that only your user can read.
+
 ## Not verified yet
 
 These need a real device:
@@ -148,9 +170,10 @@ These need a real device:
 - The in-game menu button, exiting games, and media controls.
 - Sort Downloads on a real Downloads folder, and updating from one release to the next.
 - 120 FPS on the handheld GPU, and start-up under 100 ms. The log records the first-frame time of every start.
+- Everything on a Steam Deck or in SteamOS Game Mode. The Linux version was only run on a desktop PC.
 - Live answers from SteamGridDB, IGDB, ScreenScraper and RetroAchievements.
 
-If something fails, `%LOCALAPPDATA%\Chrysalis\chrysalis.log` says what happened.
+If something fails, `chrysalis.log` in the data folder says what happened.
 
 ## Known limits
 
@@ -162,7 +185,7 @@ If something fails, `%LOCALAPPDATA%\Chrysalis\chrysalis.log` says what happened.
 ## Build
 
 On Windows: `cargo build --release`. On Linux, with `cargo-zigbuild` and `zig`:
-`cargo zigbuild --release --target x86_64-pc-windows-gnu`.
+`cargo zigbuild --release --target x86_64-pc-windows-gnu`. For Linux itself: `cargo build --release`, which needs the ALSA headers.
 
 - `cargo test` runs the tests.
 - `cargo run --example screens -- <folder>` renders every screen to PNG with sample data.

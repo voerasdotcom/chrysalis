@@ -234,26 +234,9 @@ mod win {
 }
 
 #[cfg(not(windows))]
-pub use other::*;
+mod linux;
 #[cfg(not(windows))]
-mod other {
-    use super::*;
-    use crate::sys::unsupported;
-    /// Make sure explorer.exe and the taskbar are running and in front. The caller minimises or closes its window afterwards.
-    pub fn ensure_shell() -> Result<()> { unsupported() }
-    pub fn activate_existing() -> Result<()> { unsupported() }
-    pub fn alert(_text: &str) {}
-    /// Bring our own window back after a game, without fighting overlays.
-    pub fn restore_focus(_hwnd: isize) -> Result<()> { unsupported() }
-    /// HKCU Run entry. Never replaces the Winlogon shell.
-    pub fn foreground() -> isize { 0 }
-    pub fn take_focus(_hwnd: isize) {}
-    pub fn set_start_with_windows(_on: bool) -> Result<()> { unsupported() }
-    pub fn recycle(_path: &std::path::Path) -> Result<()> { unsupported() }
-    /// Windows accent and light/dark preference: (accent RGB, is_dark).
-    pub fn system_theme() -> Option<(u32, bool)> { None }
-    pub(super) fn open(_uri: &str) -> Result<()> { unsupported() }
-}
+pub use linux::*;
 
 #[cfg(test)]
 mod tests {

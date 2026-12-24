@@ -13,7 +13,13 @@ fn listing(dir: Option<&std::path::Path>, files: bool) -> Result<Vec<Entry>, Str
         #[cfg(windows)]
         return Ok(('A'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).filter(|p| p.exists()).map(|p| (p, true)).collect());
         #[cfg(not(windows))]
-        return Ok(vec![("/".into(), true)]);
+        {
+            // The user's folder, then memory cards and drives.
+            let below = |d: PathBuf| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect::<Vec<_>>();
+            let mut cards: Vec<PathBuf> = below("/run/media".into()).into_iter().flat_map(|p| { let inner = below(p.clone()); if inner.is_empty() { vec![p] } else { inner } }).chain(below("/mnt".into())).collect();
+            cards.sort();
+            return Ok(std::env::home_dir().into_iter().chain(cards).chain(["/".into()]).map(|p| (p, true)).collect());
+        }
     };
     let rd = std::fs::read_dir(dir).map_err(|e| format!("Can't open this folder: {e}"))?;
     let mut v: Vec<Entry> = rd.flatten().filter_map(|e| {

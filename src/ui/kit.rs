@@ -234,7 +234,7 @@ pub(crate) mod sample {
     pub fn ctx() -> Ctx {
         let now = crate::db::now();
         Ctx {
-            cfg: Config::default(), theme: Theme::builtin(true), themes: vec!["default".into(), "other".into()],
+            windows: true, cfg: Config::default(), theme: Theme::builtin(true), themes: vec!["default".into(), "other".into()],
             games: (1..8).map(|i| game(i, &format!("A game with a rather long title number {i}"), if i > 4 { "snes" } else { "windows" })).collect(),
             folders: vec![],
             sessions: (0..40).map(|i| Session { id: i, game_id: 1 + i % 5, started_at: now - i * 20_000, ended_at: Some(now - i * 20_000 + 5000), active_s: 4000 }).collect(),

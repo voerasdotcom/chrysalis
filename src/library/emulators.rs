@@ -35,7 +35,10 @@ pub enum Get {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Offer { pub key: String, pub name: String, pub systems: Vec<String>, pub get: Get, pub note: &'static str }
 
-fn core(args: &[String]) -> Option<&str> { args.get(1)?.strip_prefix("cores/")?.strip_suffix("_libretro.dll") }
+fn core(args: &[String]) -> Option<&str> { platforms::core_name(args.get(1)?) }
+
+/// Whether Chrysalis can install it here.
+fn installable(key: &str) -> bool { if cfg!(windows) { RELEASES.iter().any(|r| r.0 == key) } else { platforms::flathub(key).is_some() } }
 
 /// What the systems in `used` lack. `exists` looks for a file.
 pub fn missing(platforms: &[Platform], used: &BTreeSet<String>, cfg: &Config, exists: impl Fn(&Path) -> bool) -> Vec<Offer> {
@@ -48,13 +51,13 @@ pub fn missing(platforms: &[Platform], used: &BTreeSet<String>, cfg: &Config, ex
         let (player, get) = match now {
             Some(x) => {
                 let (Some(name), Some(exe)) = (core(&x.args).filter(|_| x.emulator == "retroarch"), set(&x.emulator)) else { continue };
-                if !exists(exe) || exists(&exe.with_file_name("cores").join(format!("{name}_libretro.dll"))) { continue }
+                if !exists(exe) || exists(&platforms::core_file(exe, name)) { continue }
                 (Some(x), Get::Install { program: false, cores: vec![name.into()] })
             }
             None => p.players.iter().find_map(|x| {
-                if let Some(page) = PAGES.iter().find(|r| r.0 == x.emulator) { return Some((Some(x), Get::Page(page.1))) }
+                if let Some(page) = PAGES.iter().find(|r| cfg!(windows) && r.0 == x.emulator) { return Some((Some(x), Get::Page(page.1))) }
                 if let Some(c) = core(&x.args).filter(|_| x.emulator == "retroarch") { return Some((Some(x), Get::Install { program: true, cores: vec![c.into()] })) }
-                RELEASES.iter().any(|r| r.0 == x.emulator).then(|| (Some(x), Get::Install { program: true, cores: vec![] }))
+                installable(&x.emulator).then(|| (Some(x), Get::Install { program: true, cores: vec![] }))
             }).unwrap_or((None, Get::Nothing)),
         };
         let key = player.map(|x| x.emulator.clone()).unwrap_or_default();
@@ -76,7 +79,11 @@ pub fn install(o: &Offer, emulators: &Path, exe: Option<&Path>, say: &dyn Fn(Str
     std::fs::create_dir_all(emulators).with_context(|| format!("create {}", emulators.display()))?;
     let part = archive::Staging::new(emulators, "download")?;
     let mut new = None;
-    if *program {
+    if *program && cfg!(not(windows)) {
+        say(format!("Installing {} from Flathub", o.name));
+        flatpak(platforms::flathub(&o.key).context("unknown emulator")?)?;
+        new = Some(platforms::find_emulators().remove(&o.key).with_context(|| format!("{} was installed but not found", o.name))?);
+    } else if *program {
         let folder = platforms::folder_of(&o.key).context("unknown emulator")?;
         ensure!(!emulators.join(folder).exists(), "{} is already there. Choose its program in Settings > Emulators, or delete that folder", emulators.join(folder).display());
         say(format!("Downloading {}", o.name));
@@ -86,16 +93,28 @@ pub fn install(o: &Offer, emulators: &Path, exe: Option<&Path>, say: &dyn Fn(Str
         let p = Program { from, name: folder.into(), kind: Kind::Emulator(o.key.clone()), take: true, note: None };
         new = Some(downloads::place(&p, &places)?.with_context(|| format!("{} holds no program that Chrysalis knows", o.name))?);
     }
-    let dir = new.as_deref().or(exe).and_then(Path::parent).map(|d| d.join("cores"));
     for c in cores {
-        let dir = dir.as_deref().context("RetroArch was not found")?;
+        let to = platforms::core_file(new.as_deref().or(exe).context("RetroArch was not found")?, c);
+        let dir = to.parent().context("no folder")?;
         say(format!("Downloading the {c} core"));
         let zip = part.0.join(format!("{c}.zip"));
-        update::download(&format!("{RETROARCH}/nightly/windows/x86_64/latest/{c}_libretro.dll.zip"), &zip, None, MAX_SIZE)?;
+        let (system, ext) = if cfg!(windows) { ("windows", "dll") } else { ("linux", "so") };
+        update::download(&format!("{RETROARCH}/nightly/{system}/x86_64/latest/{c}_libretro.{ext}.zip"), &zip, None, MAX_SIZE)?;
         std::fs::create_dir_all(dir)?;
         archive::extract(&zip, dir)?;
     }
     Ok(new)
+}
+
+/// For this user only, so nobody has to enter a password.
+fn flatpak(id: &str) -> Result<()> {
+    let run = |args: &[&str]| std::process::Command::new("flatpak").args(args).stdin(std::process::Stdio::null()).output().context("Flatpak is not installed. Install it first, or install the emulator yourself");
+    for args in [&["remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"][..], &["install", "--user", "--noninteractive", "--or-update", "flathub", id]] {
+        let o = run(args)?;
+        let why = String::from_utf8_lossy(&o.stderr);
+        ensure!(o.status.success(), "Flatpak could not install it: {}", why.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("no reason given"));
+    }
+    Ok(())
 }
 
 fn fetch(key: &str, dir: &Path) -> Result<PathBuf> {
@@ -132,7 +151,7 @@ mod tests {
         let find = |k: &str| got.iter().find(|o| o.key == k).unwrap();
         assert!(matches!(&find("retroarch").get, Get::Install { program: true, cores } if cores.len() == 2));
         assert_eq!(find("cemu").get, Get::Install { program: true, cores: vec![] });
-        assert!(find("dolphin").systems.len() == 2 && matches!(find("dolphin").get, Get::Page(_)));
+        assert!(find("dolphin").systems.len() == 2 && matches!(find("dolphin").get, Get::Page(_)) == cfg!(windows));
         assert_eq!((find("").name.as_str(), &find("").get), ("Nintendo Switch", &Get::Nothing));
         cfg.emulators.insert("cemu".into(), "/c/Cemu.exe".into());
         cfg.emulators.insert("retroarch".into(), "/r/retroarch.exe".into());
@@ -140,18 +159,18 @@ mod tests {
         assert!(matches!(&ask(&cfg, &["snes", "wiiu"], false)[..], [o] if o.get == Get::Install { program: false, cores: vec!["snes9x".into()] }));
     }
 
-    /// Downloads all of them, so it needs the internet, `bsdtar` and about 1 GB.
+    /// Downloads all of them, so it needs the internet, `bsdtar` and about 1 GB. On Linux it installs Flatpaks: set HOME to an empty folder first.
     #[test]
     #[ignore = "downloads every emulator"]
     fn every_download_works() {
         let only = std::env::var("EMULATOR").ok();
         let t = tempfile::tempdir().unwrap();
-        for key in RELEASES.iter().map(|r| r.0).chain(["retroarch"]).filter(|k| only.as_deref().is_none_or(|o| o == *k)) {
+        for key in RELEASES.iter().map(|r| r.0).filter(|k| installable(k)).chain(["retroarch"]).filter(|k| only.as_deref().is_none_or(|o| o == *k)) {
             let cores = if key == "retroarch" { vec!["snes9x".to_string()] } else { vec![] };
             let o = Offer { key: key.into(), name: key.into(), systems: vec![], get: Get::Install { program: true, cores }, note: "" };
             let exe = install(&o, t.path(), None, &|_| {}).unwrap_or_else(|e| panic!("{key}: {e:#}")).unwrap();
-            println!("{key}: {}", exe.strip_prefix(t.path()).unwrap().display());
-            assert!(key != "retroarch" || exe.with_file_name("cores").join("snes9x_libretro.dll").is_file());
+            println!("{key}: {}", exe.display());
+            assert!(key != "retroarch" || platforms::core_file(&exe, "snes9x").is_file());
         }
         assert!(!t.path().join(".download.part").exists());
     }

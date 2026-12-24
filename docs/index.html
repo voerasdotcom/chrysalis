@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chrysalis: a controller-first home screen for handheld PCs</title>
+<meta name="description" content="Steam, Xbox, Epic, GOG, ROMs and native ports in one grid that you use with the controller. For Windows 11, SteamOS and Linux.">
+<link rel="canonical" href="https://chrysalis.coded.horse/">
+<meta property="og:title" content="Chrysalis">
+<meta property="og:description" content="A controller-first home screen for handheld PCs. Windows 11, SteamOS and Linux.">
+<meta property="og:image" content="https://chrysalis.coded.horse/site/card.jpg">
+<meta property="og:url" content="https://chrysalis.coded.horse/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#04403c">
+<link rel="icon" href="site/icon.png">
+<link rel="preload" href="site/poppins-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="hero" data-scene="teal">
+  <svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <circle class="sun" cx="1130" cy="360" r="215"/>
+    <path class="h1" d="M0 726C170 690 330 694 500 724S850 740 1040 664s390-120 560-40v276H0z"/>
+    <path class="h2" d="M0 780c200-40 330 24 540 20s330-104 560-74 330 70 500 34v140H0z"/>
+    <path class="h3" d="M0 836c150 6 300-40 520-30s360 60 600 40 330-60 480-40v94H0z"/>
+    <path class="h4" d="M0 880c260-24 420 4 700 4s560-34 900-10v26H0z"/>
+  </svg>
+
+  <header>
+    <a class="brand" href="#top" id="top">Chrysalis</a>
+    <nav aria-label="Page">
+      <a href="#features">Features</a>
+      <a href="#systems">Windows and SteamOS</a>
+      <a href="#install">Install</a>
+      <a class="quiet" href="https://github.com/voerasdotcom/chrysalis">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="split">
+    <div class="intro">
+      <h1>Every game on your handheld in one place</h1>
+      <p>Chrysalis is a free home screen for handheld PCs. Steam, Xbox, Epic, GOG, ROMs and native ports share one grid, and you start any of them without touching the desktop.</p>
+      <div class="actions">
+        <a class="button main" data-os="windows" href="https://github.com/voerasdotcom/chrysalis/releases/latest/download/ChrysalisSetup.exe">Download for Windows</a>
+        <a class="button" data-os="linux" href="https://github.com/voerasdotcom/chrysalis/releases/latest/download/ChrysalisSetup-linux-x86_64.tar.gz">Download for SteamOS</a>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="device">
+        <svg viewBox="0 0 1560 700" aria-hidden="true">
+          <path class="shell" d="M210 14h1140c120 0 190 70 196 190l12 300c4 110-40 182-112 182-62 0-92-46-150-46H264c-58 0-88 46-150 46C42 686-2 614 2 504l12-300C20 84 90 14 210 14z"/>
+          <g class="stick"><circle cx="128" cy="190" r="58"/><circle class="cap" cx="128" cy="190" r="40"/><circle cx="1432" cy="410" r="58"/><circle class="cap" cx="1432" cy="410" r="40"/></g>
+          <path class="pad" d="M110 352h36v40h40v36h-40v40h-36v-40H70v-36h40z"/>
+          <g class="face"><circle cx="1432" cy="140" r="22"/><circle cx="1432" cy="240" r="22"/><circle cx="1382" cy="190" r="22"/><circle cx="1482" cy="190" r="22"/></g>
+          <g class="letters"><text x="1432" y="148">Y</text><text x="1432" y="248">A</text><text x="1382" y="198">X</text><text x="1482" y="198">B</text></g>
+        </svg>
+        <div class="screen">
+          <img data-shot="teal" src="site/home-teal.avif" width="1280" height="720" fetchpriority="high" alt="The Chrysalis home screen: a grid of games, folders and widgets, with the focused game's artwork filling the background">
+          <img data-shot="violet" src="site/home-violet.avif" width="1280" height="720" alt="" loading="lazy">
+          <img data-shot="red" src="site/home-red.avif" width="1280" height="720" alt="" loading="lazy">
+        </div>
+      </div>
+      <div class="tiles" role="radiogroup" aria-label="Focus another game">
+        <button role="radio" aria-checked="false" data-scene="red"><span class="art" style="--sky:#8c1822;--orb:#7898ff;--a:#149132;--b:#0c5c20;--c:#06320f"></span>Lantern Reef</button>
+        <button role="radio" aria-checked="true" data-scene="teal"><span class="art" style="--sky:#046a62;--orb:#e4ca66;--a:#a8006c;--b:#6e0048;--c:#34001f"></span>Ship of Harkinian</button>
+        <button role="radio" aria-checked="false" data-scene="violet"><span class="art" style="--sky:#40069c;--orb:#74f6b0;--a:#8c8400;--b:#5a5400;--c:#2e2b00"></span>Moss &amp; Iron</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<main id="main">
+  <section id="features" class="feature">
+    <div>
+      <h2>Drop in a pile of ROMs, get a library</h2>
+      <p>Chrysalis reads each file to find out which system it is for, shows you the list, and moves the games into a folder per system. Each system then gets its own folder on the home screen.</p>
+      <p>No emulator for one of them? It offers to install the right one, RetroArch cores included.</p>
+    </div>
+    <figure><img src="site/import.avif" width="1600" height="900" loading="lazy" alt="Import ROMs: four files, each with the system Chrysalis found for it"></figure>
+  </section>
+
+  <section class="feature flip">
+    <div>
+      <h2>Native ports, found from the game itself</h2>
+      <p>Open a game's options and search for a recomp. Matches are sorted by system, from a list we keep and the recomplauncher.com catalogue.</p>
+      <p>On Windows, Chrysalis can download the port from its developer and set it up with your own copy of the game.</p>
+    </div>
+    <figure><img src="site/recomps.avif" width="1600" height="900" loading="lazy" alt="Possible recomps: a list of ports, each with its system and where it was found"></figure>
+  </section>
+
+  <section class="feature">
+    <div>
+      <h2>RetroAchievements next to your play time</h2>
+      <p>What you unlocked, when you did, and what is left, on the game's own page. For cartridge games it also checks whether your file is a version the site supports.</p>
+      <p>It needs your user name and web API key. It never asks for your password.</p>
+    </div>
+    <figure><img src="site/achievements.avif" width="1600" height="900" loading="lazy" alt="The Achievements tab of a game: 5 of 14 unlocked, with points and dates"></figure>
+  </section>
+
+  <section class="looks">
+    <h2>A grid, a carousel or cover flow</h2>
+    <p>Zoom with the triggers, from one row of covers to sixteen columns. Themes, light and dark modes, accent colours and glass panels are all in Settings.</p>
+    <div class="wall">
+      <figure class="wide"><img src="site/coverflow.avif" width="1600" height="900" loading="lazy" alt="Cover flow: tilted covers on both sides of the focused game"><figcaption>Cover flow</figcaption></figure>
+      <figure><img src="site/carousel.avif" width="1200" height="675" loading="lazy" alt="Carousel: covers get smaller away from the focused game"><figcaption>Carousel</figcaption></figure>
+      <figure><img src="site/light.avif" width="1200" height="675" loading="lazy" alt="The grid in the light theme"><figcaption>Grid, light mode</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="more">
+    <h2>The chores it takes over</h2>
+    <dl>
+      <div><dt>Sort Downloads</dt><dd>Finds emulators, ports and ROMs in your Downloads folder and moves them where they belong. You see the list first.</dd></div>
+      <div><dt>Virtual Console games</dt><dd>Takes the original ROM out of Wii U packages and plays it in a normal emulator.</dd></div>
+      <div><dt>Missing Mii faces</dt><dd>Fixes crossed-out faces in Tomodachi Life with the system file from an older emulator or your own 3DS.</dd></div>
+      <div><dt>In-game menu</dt><dd>Hold <kbd>View</kbd> on Windows to see what music is playing, change controller settings or close the game.</dd></div>
+      <div><dt>Handheld controls</dt><dd>Power, fan curve and lighting on ROG Ally models with Windows.</dd></div>
+      <div><dt>Windows clean-up</dt><dd>Lists preinstalled apps and taskbar clutter. Nothing goes until you confirm it.</dd></div>
+    </dl>
+  </section>
+
+  <section id="systems" class="systems">
+    <h2>Windows and SteamOS compared</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="Comparison table">
+    <table>
+      <thead><tr><td></td><th scope="col">Windows 11</th><th scope="col">SteamOS and Linux</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Stores</th><td>Steam, Xbox, Epic, GOG</td><td>Steam</td></tr>
+        <tr><th scope="row">Emulators</th><td>Installed from their own releases</td><td>Installed from Flathub</td></tr>
+        <tr><th scope="row">Recomps</th><td>Download and set up</td><td>Search, then the GitHub page</td></tr>
+        <tr><th scope="row">RetroAchievements</th><td>Yes</td><td>Yes</td></tr>
+        <tr><th scope="row">Closing a running game</th><td>In-game menu, or from Chrysalis</td><td>From Chrysalis</td></tr>
+        <tr><th scope="row">Power, fan, lighting</th><td>ROG Ally models</td><td>No</td></tr>
+        <tr><th scope="row">Automatic updates</th><td>Yes</td><td>Yes</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section id="install" class="install">
+    <h2>Install it</h2>
+    <div class="ways">
+      <div>
+        <h3>Windows 11</h3>
+        <ol>
+          <li>Download <code>ChrysalisSetup.exe</code> and run it. It needs no administrator rights.</li>
+          <li>The app is not code-signed, so SmartScreen may warn you. Choose <b>More info</b>, then <b>Run anyway</b>.</li>
+          <li>Pick your game folders with the controller.</li>
+        </ol>
+        <a class="button main" href="https://github.com/voerasdotcom/chrysalis/releases/latest/download/ChrysalisSetup.exe">Download for Windows</a>
+      </div>
+      <div>
+        <h3>SteamOS and Linux</h3>
+        <ol>
+          <li>In Desktop Mode, download the file, extract it, and start <code>ChrysalisSetup</code>. It needs no password.</li>
+          <li>Say yes when it offers to add itself to Steam.</li>
+          <li>Go back to Game Mode and start Chrysalis from your library.</li>
+        </ol>
+        <a class="button main" href="https://github.com/voerasdotcom/chrysalis/releases/latest/download/ChrysalisSetup-linux-x86_64.tar.gz">Download for SteamOS</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="honest">
+    <h2>Before you download</h2>
+    <p>This is an early version. It runs on a ROG Xbox Ally, and the Linux version has only been run on a desktop PC so far. If something breaks, <a href="https://github.com/voerasdotcom/chrysalis/issues">tell us on GitHub</a>.</p>
+    <p>Chrysalis comes without games, BIOS files, firmware or decryption keys, and does not help you find them. Those have to come from your own consoles and discs.</p>
+  </section>
+</main>
+
+<footer>
+  <p>Chrysalis is an independent project, inspired by Cocoon Shell and not connected to it. The game titles in the pictures are mostly invented.</p>
+  <p><a href="https://github.com/voerasdotcom/chrysalis">Source</a> <a href="https://github.com/voerasdotcom/chrysalis/releases">All releases</a> <a href="https://github.com/voerasdotcom/chrysalis#readme">Manual</a></p>
+</footer>
+
+<div class="hints" hidden aria-hidden="true"><kbd>D-pad</kbd> Change game <kbd>LB</kbd><kbd>RB</kbd> Section <kbd class="round">A</kbd> Download</div>
+</body>
+</html>

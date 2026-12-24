@@ -176,9 +176,12 @@ pub fn launch_for(p: &Platform, rom: &Path, cfg: &Config) -> Result<LaunchSpec> 
     for a in &player.args {
         // RetroArch cores are given relative to the RetroArch folder.
         let core = player.emulator == "retroarch" && args.last().is_some_and(|l| l == "-L") && !Path::new(a).is_absolute();
-        args.push(match home.filter(|_| core) {
-            Some(home) => a.split(['/', '\\']).fold(home.to_path_buf(), |p, part| p.join(part)).to_string_lossy().into_owned(),
-            None => substitute(a, &values),
+        args.push(match core_name(a).filter(|_| core) {
+            Some(name) => core_file(exe, name).to_string_lossy().into_owned(),
+            None => match home.filter(|_| core) {
+                Some(home) => a.split(['/', '\\']).fold(home.to_path_buf(), |p, part| p.join(part)).to_string_lossy().into_owned(),
+                None => substitute(a, &values),
+            },
         });
     }
     Ok(LaunchSpec { target: LaunchTarget::Exe(exe.clone()), args, cwd: home.map(Path::to_path_buf), pre: None, post: None, track_dir: None, env: vec![] })
@@ -204,14 +207,56 @@ const EMULATORS: &[(&str, &[&str], &[&str])] = &[
     ("mame", &["mame.exe"], &["MAME", "mame"]),
 ];
 
+/// Emulator key, Flathub ID and the command of a normal Linux package.
+const LINUX: &[(&str, &str, &str)] = &[
+    ("retroarch", "org.libretro.RetroArch", "retroarch"), ("dolphin", "org.DolphinEmu.dolphin-emu", "dolphin-emu"), ("pcsx2", "net.pcsx2.PCSX2", "pcsx2-qt"),
+    ("rpcs3", "net.rpcs3.RPCS3", "rpcs3"), ("ryujinx", "", "ryujinx"), ("suyu", "", "suyu"), ("duckstation", "org.duckstation.DuckStation", "duckstation-qt"),
+    ("ppsspp", "org.ppsspp.PPSSPP", "PPSSPPSDL"), ("cemu", "info.cemu.Cemu", "cemu"), ("xemu", "app.xemu.xemu", "xemu"), ("melonds", "net.kuribo64.melonDS", "melonDS"),
+    ("azahar", "org.azahar_emu.Azahar", "azahar"), ("vita3k", "", "Vita3K"), ("scummvm", "org.scummvm.ScummVM", "scummvm"), ("mame", "org.mamedev.MAME", "mame"),
+];
+
+/// Where to get it on Linux.
+pub(super) fn flathub(key: &str) -> Option<&'static str> { LINUX.iter().find(|l| l.0 == key && !l.1.is_empty()).map(|l| l.1) }
+
+/// The app that a Flatpak start script belongs to.
+pub(crate) fn flatpak_app(exe: &Path) -> Option<&str> { exe.parent()?.ends_with("flatpak/exports/bin").then(|| exe.file_name()?.to_str()).flatten() }
+
+/// A file as RetroArch's Linux build has it, in the folder where that copy of RetroArch keeps its cores.
+fn linux_core(exe: &Path, name: &str) -> PathBuf {
+    let home = std::env::home_dir().unwrap_or_default();
+    let file = format!("{name}_libretro.so");
+    let own = cores_dir(exe, &home).join(&file);
+    // Distributions package cores too.
+    if own.is_file() || flatpak_app(exe).is_some() { return own }
+    ["/usr/lib/libretro", "/usr/lib/x86_64-linux-gnu/libretro", "/usr/lib64/libretro"].iter().map(|d| Path::new(d).join(&file)).find(|p| p.is_file()).unwrap_or(own)
+}
+fn cores_dir(exe: &Path, home: &Path) -> PathBuf {
+    match flatpak_app(exe) { Some(id) => home.join(".var/app").join(id).join("config/retroarch/cores"), None => home.join(".config/retroarch/cores") }
+}
+
+/// Full path of a RetroArch core.
+pub(super) fn core_file(exe: &Path, name: &str) -> PathBuf {
+    if cfg!(windows) { exe.with_file_name("cores").join(format!("{name}_libretro.dll")) } else { linux_core(exe, name) }
+}
+
+/// The core that a player's arguments name.
+pub(super) fn core_name(arg: &str) -> Option<&str> { arg.strip_prefix("cores/")?.strip_suffix("_libretro.dll") }
+
 /// Key and folder name of the emulator this program file is.
 pub(super) fn emulator_exe(name: &str) -> Option<(&'static str, &'static str)> {
-    EMULATORS.iter().find(|e| e.1.iter().any(|x| x.eq_ignore_ascii_case(name))).map(|e| (e.0, e.2[0]))
+    let linux = |name: &str| {
+        // AppImages carry versions and systems in their names.
+        let image = name.to_lowercase().strip_suffix(".appimage").map(str::to_owned);
+        LINUX.iter().find(|l| match &image { Some(n) => n.starts_with(l.0) || n.starts_with(&l.2.to_lowercase()), None => l.1 == name || l.2 == name }).map(|l| l.0)
+    };
+    let key = EMULATORS.iter().find(|e| e.1.iter().any(|x| x.eq_ignore_ascii_case(name))).map(|e| e.0).or_else(|| linux(name).filter(|_| cfg!(not(windows))))?;
+    EMULATORS.iter().find(|e| e.0 == key).map(|e| (e.0, e.2[0]))
 }
 
 /// Name of the folder an emulator is installed in.
 pub(super) fn folder_of(key: &str) -> Option<&'static str> { EMULATORS.iter().find(|e| e.0 == key).map(|e| e.2[0]) }
 
+#[cfg(any(windows, test))]
 /// Looks for `<base>/<folder>/<program>`, plus Scoop's `current` link.
 fn find_in(bases: &[PathBuf]) -> BTreeMap<String, PathBuf> {
     EMULATORS.iter().filter_map(|(key, exes, folders)| {
@@ -223,8 +268,30 @@ fn find_in(bases: &[PathBuf]) -> BTreeMap<String, PathBuf> {
     }).collect()
 }
 
-/// Emulators installed in the usual places. Empty on other systems.
+/// Emulators installed in the usual places.
+#[cfg(windows)]
 pub fn find_emulators() -> BTreeMap<String, PathBuf> { find_in(&install_dirs()) }
+#[cfg(not(windows))]
+pub fn find_emulators() -> BTreeMap<String, PathBuf> {
+    let home = std::env::home_dir().unwrap_or_default();
+    let path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    linux_emulators(&[home.join(".local/share/flatpak/exports/bin"), "/var/lib/flatpak/exports/bin".into()], path, &[home.join("Applications"), home.join("Emulators"), home.join("AppImages")])
+}
+
+/// Flatpaks, then packages, then AppImages.
+#[cfg(not(windows))]
+fn linux_emulators(flatpaks: &[PathBuf], path: Vec<PathBuf>, images: &[PathBuf]) -> BTreeMap<String, PathBuf> {
+    let mut out: BTreeMap<String, PathBuf> = LINUX.iter().filter_map(|(key, id, command)| {
+        let found = flatpaks.iter().filter(|_| !id.is_empty()).map(|d| d.join(id)).chain(path.iter().map(|d| d.join(command))).find(|p| p.is_file())?;
+        Some(((*key).to_owned(), found))
+    }).collect();
+    // "Sort Downloads" puts each in a folder of its own.
+    let list = |d: &Path| { let mut v: Vec<PathBuf> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect(); v.sort(); v };
+    for f in images.iter().flat_map(|d| list(d)).flat_map(|p| if p.is_dir() { list(&p) } else { vec![p] }).filter(|p| super::watched::extension(p) == "appimage") {
+        if let Some((key, _)) = f.file_name().and_then(|n| emulator_exe(&n.to_string_lossy())) { out.entry(key.into()).or_insert(f); }
+    }
+    out
+}
 
 #[cfg(windows)]
 fn install_dirs() -> Vec<PathBuf> {
@@ -243,12 +310,27 @@ fn install_dirs() -> Vec<PathBuf> {
     }
     out
 }
-#[cfg(not(windows))]
-fn install_dirs() -> Vec<PathBuf> { vec![] }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn emulators_on_linux() {
+        let t = tempfile::tempdir().unwrap();
+        let put = |p: &str| { let p = t.path().join(p); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(&p, "").unwrap(); p };
+        let flat = put("flatpak/exports/bin/net.pcsx2.PCSX2");
+        put("bin/pcsx2-qt");
+        let (package, image, sorted) = (put("bin/dolphin-emu"), put("Applications/Cemu-2.6-x86_64.AppImage"), put("Applications/Azahar/azahar.AppImage"));
+        put("Applications/Other.AppImage");
+        let found = linux_emulators(&[t.path().join("flatpak/exports/bin")], vec![t.path().join("bin")], &[t.path().join("Applications")]);
+        let want = [("azahar", sorted), ("cemu", image), ("dolphin", package), ("pcsx2", flat.clone())];
+        assert_eq!(found, want.into_iter().map(|(k, p)| (k.to_string(), p)).collect());
+        assert_eq!((flatpak_app(&flat), flatpak_app(Path::new("/usr/bin/pcsx2-qt"))), (Some("net.pcsx2.PCSX2"), None));
+        assert_eq!(cores_dir(Path::new("/var/lib/flatpak/exports/bin/org.libretro.RetroArch"), Path::new("/h")), Path::new("/h/.var/app/org.libretro.RetroArch/config/retroarch/cores"));
+        assert!(LINUX.iter().all(|l| EMULATORS.iter().any(|e| e.0 == l.0)));
+    }
 
     #[test]
     fn builtins_are_complete() {
@@ -288,10 +370,11 @@ mod tests {
         cfg.emulators.insert("retroarch".into(), "/ra/retroarch.exe".into());
         let spec = launch_for(snes, rom, &cfg).unwrap();
         let slashes = |s: &String| s.replace('\\', "/"); // Windows builds paths with backslashes
-        assert_eq!(spec.args.iter().map(slashes).collect::<Vec<_>>(), ["-L", "/ra/cores/snes9x_libretro.dll", "-f", "/roms/A {file.dir} & b.sfc"]);
+        let core = |dir: &str, name: &str| if cfg!(windows) { format!("{dir}/cores/{name}_libretro.dll") } else { cores_dir(Path::new("/ra/retroarch.exe"), &std::env::home_dir().unwrap()).join(format!("{name}_libretro.so")).display().to_string() };
+        assert_eq!(spec.args.iter().map(slashes).collect::<Vec<_>>(), ["-L", &core("/ra", "snes9x"), "-f", "/roms/A {file.dir} & b.sfc"]);
         assert_eq!(spec.cwd, Some("/ra".into()));
         cfg.players.insert("snes".into(), "snes.retroarch.bsnes".into());
-        assert_eq!(slashes(&launch_for(snes, rom, &cfg).unwrap().args[1]), "/ra/cores/bsnes_libretro.dll");
+        assert_eq!(slashes(&launch_for(snes, rom, &cfg).unwrap().args[1]), core("/ra", "bsnes"));
         assert!(launch_for(snes, Path::new("/roms/x.iso"), &cfg).is_err());
         assert_eq!(substitute("--path={file.dir}", &[("{file.dir}", "a b")]), "--path=a b");
     }

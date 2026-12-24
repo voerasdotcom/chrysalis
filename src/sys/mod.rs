@@ -10,4 +10,7 @@ pub mod rice;
 pub mod secret;
 pub mod status;
 
+/// What the user knows it as.
+pub const TRASH: &str = if cfg!(windows) { "Recycle Bin" } else { "trash" };
+
 pub fn unsupported<T>() -> anyhow::Result<T> { Err(anyhow::anyhow!("Not available on this system")) }

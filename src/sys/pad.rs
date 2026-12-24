@@ -1,4 +1,4 @@
-//! XInput polling. Turning raw state into `ui::Action` with repeat and acceleration lives here too.
+//! Controller polling: XInput on Windows, evdev on Linux. Turning raw state into `ui::Action` with repeat and acceleration lives here too.
 use crate::ui::{Action, Dir};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -34,9 +34,10 @@ pub fn poll() -> Raw {
     out
 }
 #[cfg(not(windows))]
-pub fn poll() -> Raw { Raw::default() }
+mod linux;
+#[cfg(not(windows))]
+pub use linux::poll;
 
-#[cfg(any(windows, test))]
 fn pad(buttons: u16, (lt, rt): (u8, u8), l: (i16, i16), r: (i16, i16)) -> Raw {
     // Dead zones recommended by the XInput documentation.
     let ((lx, ly), (rx, ry)) = (dead_zone(l, 7849.), dead_zone(r, 8689.));
@@ -44,7 +45,6 @@ fn pad(buttons: u16, (lt, rt): (u8, u8), l: (i16, i16), r: (i16, i16)) -> Raw {
 }
 
 /// Radial: direction is kept, and the length grows from 0 at the edge of the dead zone to 1.
-#[cfg(any(windows, test))]
 fn dead_zone((x, y): (i16, i16), dead: f32) -> (f32, f32) {
     let (x, y) = (f32::from(x), f32::from(y));
     let len = x.hypot(y);
@@ -53,7 +53,6 @@ fn dead_zone((x, y): (i16, i16), dead: f32) -> (f32, f32) {
     (x * k, y * k)
 }
 
-#[cfg(any(windows, test))]
 fn merge(a: Raw, b: Raw) -> Raw {
     let far = |p: (f32, f32), q: (f32, f32)| if q.0.hypot(q.1) > p.0.hypot(p.1) { q } else { p };
     let ((lx, ly), (rx, ry)) = (far((a.lx, a.ly), (b.lx, b.ly)), far((a.rx, a.ry), (b.rx, b.ry)));

@@ -32,7 +32,7 @@ impl Downloads {
             }
         }
         v.push((Row::new("Remove leftover ROM archives", Value::Toggle(self.clean)).icon(Icon::Trash)
-            .detail(format!("{left} zip, rar or 7z files look extracted already. Each is compared first, then goes to the Recycle Bin")), Key::Clean));
+            .detail(format!("{left} zip, rar or 7z files look extracted already. Each is compared first, then goes to the {}", crate::sys::TRASH)), Key::Clean));
         v.extend(p.programs.iter().enumerate().map(|(i, x)| {
             let kind = if x.kind == Kind::Port { "PC port" } else { "Emulator" };
             let detail = x.note.clone().unwrap_or_else(|| format!("{kind}  ·  Goes to {}", dir_for(&p.places, x).display()));

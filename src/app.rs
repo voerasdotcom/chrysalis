@@ -295,7 +295,7 @@ impl App {
         }
         self.cancel.store(true, Relaxed);
         self.ctx.playing = Some(id);
-        let hint = GameButton::ALL.iter().find(|b| b.0 == self.ctx.cfg.game_button).filter(|b| b.0.mask() != 0).map(|b| format!(". {} to pause or close it", b.1));
+        let hint = GameButton::ALL.iter().find(|b| b.0 == self.ctx.cfg.game_button).filter(|b| cfg!(windows) && b.0.mask() != 0).map(|b| format!(". {} to pause or close it", b.1));
         let no_faces = g.title.to_lowercase().contains("tomodachi") && library::mii::look(&g).is_some_and(|f| f != library::mii::Faces::Ready);
         let hint = if no_faces { Some(". For missing Mii faces, see its Options".into()) } else { hint };
         self.toast(format!("Starting {}{}", g.title, hint.unwrap_or_default()), false);
@@ -308,8 +308,8 @@ impl App {
             let done = Arc::new(AtomicBool::new(false));
             {
                 let (done, out) = (done.clone(), out.clone());
-                // Chrysalis sleeps behind a game, so this is the only thing that reads the controller then.
-                std::thread::spawn(move || sys::launch::watch_button(&button, || !awake.load(Relaxed), &done, || out.send(Ev::GameMenu(sys::desktop::foreground()))));
+                // Chrysalis sleeps behind a game, so this is the only thing that reads the controller then. Linux lets no program come to the front by itself.
+                if cfg!(windows) { std::thread::spawn(move || sys::launch::watch_button(&button, || !awake.load(Relaxed), &done, || out.send(Ev::GameMenu(sys::desktop::foreground())))); }
             }
             let r = sys::launch::run(&g.launch, |e| {
                 let w = match (&e, &db, session) {
@@ -624,7 +624,7 @@ fn sort_downloads(db: &mut Db, out: &Out, plan: &library::downloads::Plan, clean
                 Err(e) => { log::error!("leftover {}: {e:#}", a.display()); errors.push(format!("{name} was kept: {e}")) }
             }
         }
-        out.send(Ev::Toast(format!("{gone} leftover {} moved to the Recycle Bin", if gone == 1 { "archive" } else { "archives" }), false));
+        out.send(Ev::Toast(format!("{gone} leftover {} moved to the {}", if gone == 1 { "archive" } else { "archives" }, sys::TRASH), false));
     }
     let mut gone = 0;
     for d in spent_folders(plan) {
@@ -633,7 +633,7 @@ fn sort_downloads(db: &mut Db, out: &Out, plan: &library::downloads::Plan, clean
             Err(e) => { log::error!("emptied folder {}: {e:#}", d.display()); errors.push(format!("{} was kept: {e}", d.file_name().unwrap_or_default().to_string_lossy())) }
         }
     }
-    if gone > 0 { out.send(Ev::Toast(format!("{gone} emptied {} moved to the Recycle Bin", if gone == 1 { "folder" } else { "folders" }), false)) }
+    if gone > 0 { out.send(Ev::Toast(format!("{gone} emptied {} moved to the {}", if gone == 1 { "folder" } else { "folders" }, sys::TRASH), false)) }
     out.toast_errors(errors);
     Ok(())
 }
@@ -705,6 +705,9 @@ impl ApplicationHandler<Ev> for App {
         let windowed = std::env::var_os("CHRYSALIS_WINDOWED").is_some();
         let attrs = Window::default_attributes().with_title("Chrysalis").with_visible(false)
             .with_inner_size(winit::dpi::PhysicalSize::new(1920, 1080)).with_fullscreen((!windowed).then_some(Fullscreen::Borderless(None)));
+        // Wayland finds the icon and the menu entry by this name.
+        #[cfg(not(windows))]
+        let attrs = winit::platform::wayland::WindowAttributesExtWayland::with_name(attrs, "chrysalis", "chrysalis");
         let r = el.create_window(attrs).map_err(anyhow::Error::from).and_then(|w| { let w = Arc::new(w); Ok((Renderer::for_window(w.clone())?, w)) });
         match r {
             Ok((g, w)) => {
