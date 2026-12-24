@@ -272,10 +272,11 @@ mod tests {
         assert!(launch_for(snes, rom, &cfg).is_err());
         cfg.emulators.insert("retroarch".into(), "/ra/retroarch.exe".into());
         let spec = launch_for(snes, rom, &cfg).unwrap();
-        assert_eq!(spec.args, ["-L", "/ra/cores/snes9x_libretro.dll", "-f", "/roms/A {file.dir} & b.sfc"]);
+        let slashes = |s: &String| s.replace('\\', "/"); // Windows builds paths with backslashes
+        assert_eq!(spec.args.iter().map(slashes).collect::<Vec<_>>(), ["-L", "/ra/cores/snes9x_libretro.dll", "-f", "/roms/A {file.dir} & b.sfc"]);
         assert_eq!(spec.cwd, Some("/ra".into()));
         cfg.players.insert("snes".into(), "snes.retroarch.bsnes".into());
-        assert_eq!(launch_for(snes, rom, &cfg).unwrap().args[1], "/ra/cores/bsnes_libretro.dll");
+        assert_eq!(slashes(&launch_for(snes, rom, &cfg).unwrap().args[1]), "/ra/cores/bsnes_libretro.dll");
         assert!(launch_for(snes, Path::new("/roms/x.iso"), &cfg).is_err());
         assert_eq!(substitute("--path={file.dir}", &[("{file.dir}", "a b")]), "--path=a b");
     }
