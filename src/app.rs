@@ -296,7 +296,7 @@ impl App {
         self.cancel.store(true, Relaxed);
         self.ctx.playing = Some(id);
         let hint = GameButton::ALL.iter().find(|b| b.0 == self.ctx.cfg.game_button).filter(|b| b.0.mask() != 0).map(|b| format!(". {} to pause or close it", b.1));
-        let no_faces = g.title.to_lowercase().contains("tomodachi") && library::mii::ready(&g) == Some(false);
+        let no_faces = g.title.to_lowercase().contains("tomodachi") && library::mii::look(&g).is_some_and(|f| f != library::mii::Faces::Ready);
         let hint = if no_faces { Some(". For missing Mii faces, see its Options".into()) } else { hint };
         self.toast(format!("Starting {}{}", g.title, hint.unwrap_or_default()), false);
         let (out, path, track) = (self.out.clone(), self.paths.db(), self.ctx.cfg.playtime_tracking);
@@ -416,9 +416,19 @@ impl App {
                     self.heavy.run(move |_, out| { out.report("Can't install emulators", install_emulators(out, &offers, retroarch.as_deref())); });
                     self.rescan();
                 }
-                AppCmd::MiiFaces(id) => match self.ctx.game(id).and_then(library::mii::ready) {
-                    Some(false) => self.stack.push(Box::new(menus::mii_faces())),
-                    _ => self.toast("Azahar has the Mii faces already".into(), false),
+                AppCmd::MiiFaces(id) => {
+                    use library::mii::{Faces, look};
+                    match self.ctx.game(id).and_then(look) {
+                        Some(Faces::Missing) => self.stack.push(menus::mii_faces(id, None)),
+                        Some(Faces::In(from)) => self.stack.push(menus::mii_faces(id, Some(from))),
+                        _ => self.toast("Azahar has the Mii faces already".into(), false),
+                    }
+                }
+                AppCmd::CopyMiiFaces(id, from) => if let Some(g) = self.ctx.game(id).cloned() {
+                    self.os.run(move |_, out| if out.report("Can't copy the Mii faces", library::mii::copy(&g, &from)) { out.send(Ev::Toast("Azahar has the Mii faces now".into(), false)) });
+                },
+                AppCmd::ConnectMiiFaces(id, at) => if let Some(g) = self.ctx.game(id).cloned() {
+                    self.os.run(move |_, out| { out.report("Can't start the setup", library::mii::connect(&g, &at)); });
                 },
                 AppCmd::Achievements(id) => self.load_achievements(id),
                 AppCmd::FindRecomp(id) => if let Some(g) = self.ctx.game(id).cloned() {

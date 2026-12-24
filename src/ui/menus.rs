@@ -278,10 +278,31 @@ fn shared(m: &mut Menu, ids: Vec<GameId>, folder: Option<i64>) {
 }
 
 /// What the user can do about crossed-out Mii faces.
-pub fn mii_faces() -> Confirm {
-    Confirm::new("Mii faces are missing", ["The faces come from a system file of the 3DS that Azahar can't include.", "It has to be copied from your own 3DS, running Luma3DS 13.3.1 or newer:", "",
-        "1. Install the Azahar Artic Setup Tool on your 3DS and start it there.", "2. In Azahar, choose File, then Set Up System Files.", "3. Type in the address that the 3DS shows. Both need the same Wi-Fi.", "",
-        "This also copies data that identifies your console. Never share your", "Azahar folder, and don't go online with both at the same time."].map(String::from).to_vec(), "Open the tool's page", AppCmd::OpenUri(crate::library::mii::TOOL.into()))
+pub fn mii_faces(id: GameId, found: Option<PathBuf>) -> Box<dyn Screen> {
+    let text = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    if let Some(from) = found {
+        let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        return Box::new(Confirm::new("Copy the Mii faces?", text(&["Azahar is missing the system file that holds them.", &format!("Your {name} folder has it. Chrysalis can copy it over."), "Close Azahar first."]), "Copy", AppCmd::CopyMiiFaces(id, from)));
+    }
+    let mut m = Menu::new("Missing Mii faces");
+    m.row(Row::new("Get them from my 3DS", Value::Chevron).icon(Icon::Download).detail("Needs Luma3DS 13.3.1 or newer"), move |_| Nav::Push(Box::new(Steps(id, Confirm::new("Get them from your 3DS",
+        ["The faces are in a system file that Azahar can't include.", "", "1. Start the Azahar Artic Setup Tool on your 3DS and press A.", "2. Choose Next and type in the address it shows.", "3. Azahar opens and copies the files. Both need the same Wi-Fi.", "",
+            "This also copies data that identifies your console. Never share your", "Azahar folder, and don't go online with both at the same time."].map(String::from).to_vec(), "Next", AppCmd::MiiFaces(id))))));
+    m.row(Row::new("Get the setup tool", Value::Chevron).icon(Icon::Search).detail("Opens its page. It goes on your 3DS"), |ctx| { ctx.send(AppCmd::OpenUri(crate::library::mii::TOOL.into())); Nav::Stay });
+    Box::new(m)
+}
+
+/// A page of steps that leads to the address prompt.
+struct Steps(GameId, Confirm);
+impl Screen for Steps {
+    fn handle(&mut self, a: Action, ctx: &mut Ctx) -> Nav {
+        let id = self.0;
+        if a == Action::A && self.1.on_yes { ctx.sfx(Sfx::Select); return Nav::Replace(Box::new(Prompt::new("Address on the 3DS", "", move |s, ctx| ctx.send(AppCmd::ConnectMiiFaces(id, s))))) }
+        self.1.handle(a, ctx)
+    }
+    fn draw(&mut self, dl: &mut DrawList, ctx: &Ctx) -> bool { self.1.draw(dl, ctx) }
+    fn hints(&self, ctx: &Ctx) -> Vec<(Button, String)> { self.1.hints(ctx) }
+    fn overlay(&self) -> bool { true }
 }
 
 pub fn game(id: GameId, folder: Option<i64>, ctx: &Ctx) -> Menu {

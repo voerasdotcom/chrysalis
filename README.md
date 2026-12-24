@@ -90,8 +90,9 @@ Chrysalis does not provide BIOS files, firmware or decryption keys. Those have t
 
 ## Crossed-out Mii faces
 
-Tomodachi Life and other 3DS games draw Mii faces with a system file that Azahar can't include. **Missing Mii faces** in the options of a 3DS game checks for
-it and lists the steps. The file has to come from your own 3DS, through the [Azahar Artic Setup Tool](https://github.com/azahar-emu/ArticSetupTool).
+Tomodachi Life and other 3DS games draw Mii faces with a system file that Azahar can't include. Choose **Missing Mii faces** in the options of a 3DS game.
+If the folder of an older Citra or Lime3DS has the file, Chrysalis offers to copy it. Otherwise it comes from your own 3DS: start the
+[Azahar Artic Setup Tool](https://github.com/azahar-emu/ArticSetupTool) on it, type in the address it shows, and Chrysalis starts the transfer in Azahar.
 
 ## Unpacked Wii U games
 

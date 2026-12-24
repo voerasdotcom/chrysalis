@@ -126,7 +126,10 @@ fn main() {
         st.shot("trophies", &mut c, &mut [Box::new(info::Info::achievements(rom))], &[]);
         st.shot("trophies_list", &mut c, &mut [Box::new(info::Info::achievements(rom))], &[vec![Action::Move(Dir::Right, false)], mv(Dir::Down, 6)].concat());
     }
-    st.shot("mii_faces", &mut c, &mut [home(), Box::new(menus::mii_faces())], &[]);
+    let mut m = menus::mii_faces(id, None);
+    if let Nav::Push(steps) = m.handle(Action::A, &mut c) { st.shot("mii_steps", &mut c, &mut [home(), steps], &[]) }
+    st.shot("mii_faces", &mut c, &mut [home(), m], &[]);
+    st.shot("mii_copy", &mut c, &mut [home(), menus::mii_faces(id, Some("/x/Citra".into()))], &[]);
     st.shot("info_log_light", &mut l, &mut [Box::new(info::Info::new(id, None))], &[Action::Rb]);
     let m = Box::new(menus::start(&c));
     st.shot("menu", &mut c, &mut [home(), m], &[]);

@@ -58,7 +58,8 @@ pub enum AppCmd {
     /// The answer arrives in `Ctx::achievements`.
     Achievements(GameId),
     /// Look whether the emulator can draw Mii faces, and explain the fix if not.
-    MiiFaces(GameId),
+    MiiFaces(GameId), CopyMiiFaces(GameId, PathBuf), /// With the address that the 3DS shows.
+    ConnectMiiFaces(GameId, String),
     FindRecomp(GameId), InstallRecomp(Box<Project>, GameId),
     GameMenu, ResumeGame, CloseGame { force: bool },
     OptimizeScan, Optimize(sys::optimize::Choice),
