@@ -6,7 +6,7 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}, mpsc::{Sender, cha
 use std::time::{Duration, Instant};
 use winit::{application::ApplicationHandler, event::*, event_loop::*, keyboard::{Key, NamedKey}, window::{Fullscreen, Window, WindowId}};
 
-pub const SECRETS: [&str; 7] = ["steamgriddb", "screenscraper_user", "screenscraper_pass", "igdb_id", "igdb_secret", "screenscraper_devid", "screenscraper_devpassword"];
+pub const SECRETS: [&str; 8] = ["steamgriddb", "screenscraper_user", "screenscraper_pass", "igdb_id", "igdb_secret", "screenscraper_devid", "screenscraper_devpassword", "screenscraper_softname"];
 
 #[derive(Clone)]
 pub struct Paths { pub dir: PathBuf }
