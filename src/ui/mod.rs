@@ -52,6 +52,7 @@ pub enum AppCmd {
     RiceApply(sys::rice::Options), RiceRestore,
     /// Look for apps and taskbar buttons to clean up; the answer arrives as `Ctx::optimize`.
     CheckUpdate, InstallUpdate,
+    GameMenu, ResumeGame, CloseGame { force: bool },
     OptimizeScan, Optimize(sys::optimize::Choice),
     Rescan,
     Scrape { games: Vec<GameId>, force: bool },

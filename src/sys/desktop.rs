@@ -95,6 +95,22 @@ mod win {
         Ok(())
     }
 
+    /// The window in front, as a number that threads can share.
+    pub fn foreground() -> isize { unsafe { GetForegroundWindow() }.0 as isize }
+
+    /// Brings a window to the front because the user pressed a button for it. Windows only allows that to the program
+    /// that got the last input, and it cannot see controllers, so an empty mouse event stands in for the press.
+    pub fn take_focus(hwnd: isize) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
+        let hwnd = HWND(hwnd as *mut _);
+        unsafe {
+            if !IsWindow(Some(hwnd)).as_bool() { return }
+            SendInput(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }], size_of::<INPUT>() as i32);
+            if IsIconic(hwnd).as_bool() { let _ = ShowWindowAsync(hwnd, SW_RESTORE); }
+            if !SetForegroundWindow(hwnd).as_bool() { log::info!("Windows kept another window in front") }
+        }
+    }
+
     /// HKCU Run entry. Never replaces the Winlogon shell.
     pub fn set_start_with_windows(on: bool) -> Result<()> {
         let (key, name) = (w!(r"Software\Microsoft\Windows\CurrentVersion\Run"), w!("Chrysalis"));
@@ -173,7 +189,7 @@ mod win {
     }
 
     /// COM for the length of one shell call. On a thread that already uses the MTA it changes nothing.
-    pub(in crate::sys) struct Sta(bool);
+    pub(crate) struct Sta(bool);
     impl Sta {
         pub fn new() -> Self { Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok()) }
     }
@@ -230,6 +246,8 @@ mod other {
     /// Bring our own window back after a game, without fighting overlays.
     pub fn restore_focus(_hwnd: isize) -> Result<()> { unsupported() }
     /// HKCU Run entry. Never replaces the Winlogon shell.
+    pub fn foreground() -> isize { 0 }
+    pub fn take_focus(_hwnd: isize) {}
     pub fn set_start_with_windows(_on: bool) -> Result<()> { unsupported() }
     pub fn recycle(_path: &std::path::Path) -> Result<()> { unsupported() }
     /// Windows accent and light/dark preference: (accent RGB, is_dark).

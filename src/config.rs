@@ -7,6 +7,15 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum ThemeMode { Light, Dark, Oled, System }
+/// What to hold during a game to open the in-game menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameButton { View, Menu, Both, Off }
+impl GameButton {
+    pub const ALL: [(Self, &str); 4] = [(Self::View, "Hold View (Select)"), (Self::Menu, "Hold Menu (Start)"), (Self::Both, "Hold View + Menu"), (Self::Off, "Off")];
+    /// XInput button bits.
+    pub fn mask(self) -> u16 { match self { Self::View => 0x20, Self::Menu => 0x10, Self::Both => 0x30, Self::Off => 0 } }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Material { Solid, Glass }
@@ -59,6 +68,7 @@ pub struct Config {
     pub led_theme_sync: bool,
     pub start_with_windows: bool,
     pub auto_update: bool,
+    pub game_button: GameButton,
 }
 
 impl Default for Config {
@@ -78,7 +88,7 @@ impl Default for Config {
                 .map(String::from).to_vec(),
             emulators: Default::default(), players: Default::default(),
             scraper_order: ["steamgriddb", "screenscraper", "igdb", "howlongtobeat"].map(String::from).to_vec(),
-            scraper_art: vec![Grid, Hero, Logo, Icon], picnic_dirs: vec![], led_theme_sync: false, start_with_windows: false, auto_update: true,
+            scraper_art: vec![Grid, Hero, Logo, Icon], picnic_dirs: vec![], led_theme_sync: false, start_with_windows: false, auto_update: true, game_button: GameButton::View,
         }
     }
 }

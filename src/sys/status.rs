@@ -16,12 +16,20 @@ pub struct Status {
     pub brightness: Option<u8>,
     pub refresh_hz: Option<u32>,
     pub refresh_options: Vec<u32>,
+    /// What any app on this PC is playing.
+    pub media: Option<Media>,
     /// None when Windows gives no supported way to read it.
     pub dnd: Option<bool>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Media { pub title: String, pub artist: String, pub playing: bool }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaKey { Toggle, Next, Previous }
+
 #[derive(Clone, Debug, PartialEq)]
-pub enum Set { Wifi(bool), Bluetooth(bool), Volume(f32), Mute(bool), Brightness(u8), Refresh(u32), Dnd(bool) }
+pub enum Set { Media(MediaKey), Wifi(bool), Bluetooth(bool), Volume(f32), Mute(bool), Brightness(u8), Refresh(u32), Dnd(bool) }
 
 /// (percent, charging) from SYSTEM_POWER_STATUS. Flag 128 means no battery, 255 unknown.
 #[cfg(any(windows, test))]
@@ -57,6 +65,7 @@ mod win {
     use std::cell::RefCell;
     use windows::{
         Devices::Radios::{self, RadioAccessStatus, RadioKind, RadioState},
+        Media::Control::{GlobalSystemMediaTransportControlsSession as Player, GlobalSystemMediaTransportControlsSessionManager as Players, GlobalSystemMediaTransportControlsSessionPlaybackStatus as Playback},
         Networking::Connectivity::{ConnectionProfile, NetworkConnectivityLevel, NetworkInformation},
         Win32::{
             Graphics::Gdi::*,
@@ -74,17 +83,24 @@ mod win {
         wmi: Option<IWbemServices>,
         radios: Vec<Radios::Radio>,
         modes: Vec<Mode>,
+        players: Option<Players>,
     }
     thread_local!(static SYS: RefCell<Sys> = RefCell::new({
         // Never uninitialised: the thread and the objects last until the process ends.
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        Sys { reads: 0, devices: None, volume: None, wmi: None, radios: vec![], modes: vec![] }
+        Sys { reads: 0, devices: None, volume: None, wmi: None, radios: vec![], modes: vec![], players: None }
     }));
 
     pub fn read() -> Status { SYS.with_borrow_mut(Sys::read) }
 
     pub fn set(s: Set) -> Result<()> {
         SYS.with_borrow_mut(|sys| match s {
+            Set::Media(k) => {
+                let p = sys.player()?;
+                let done = match k { MediaKey::Toggle => p.TryTogglePlayPauseAsync()?, MediaKey::Next => p.TrySkipNextAsync()?, MediaKey::Previous => p.TrySkipPreviousAsync()? }.join()?;
+                ensure!(done, "The player did not accept that");
+                Ok(())
+            }
             Set::Wifi(on) => sys.set_radio(RadioKind::WiFi, on),
             Set::Bluetooth(on) => sys.set_radio(RadioKind::Bluetooth, on),
             Set::Volume(v) => {
@@ -122,8 +138,20 @@ mod win {
                 brightness: brightness.ok().flatten(),
                 refresh_hz: cur.map(|m| m.hz).filter(|hz| *hz > 1),
                 refresh_options: cur.map(|m| rates(m, &self.modes)).unwrap_or_default(),
+                media: self.media().ok(),
                 dnd: None,
             }
+        }
+
+        /// The app Windows itself would control with the media keys. An error means nothing is playing.
+        fn player(&mut self) -> windows::core::Result<Player> {
+            if self.players.is_none() { self.players = Some(Players::RequestAsync()?.join()?) }
+            self.players.as_ref().ok_or_else(windows::core::Error::empty)?.GetCurrentSession()
+        }
+        fn media(&mut self) -> windows::core::Result<Media> {
+            let p = self.player()?;
+            let about = p.TryGetMediaPropertiesAsync()?.join()?;
+            Ok(Media { title: about.Title()?.to_string_lossy(), artist: about.Artist()?.to_string_lossy(), playing: p.GetPlaybackInfo()?.PlaybackStatus()? == Playback::Playing })
         }
 
         /// The default output can change at any time, so its id is checked on every use.

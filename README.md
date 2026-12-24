@@ -3,17 +3,21 @@
 A native, controller-first game frontend for Windows 11 handhelds, modelled on Cocoon Shell 3.x in Single-Screen Mode.
 It is an independent project. It contains no Cocoon code, artwork or configuration files.
 
-**Status: first build. It has not run on real Windows or on a handheld yet.** See "Not verified yet" below.
+**Status: early version.** It runs on a ROG Xbox Ally, but many parts have only been tested off the device. See "Not verified yet" below.
 
-## Install
+## Install and update
 
-1. Copy `chrysalis.exe` to the handheld, for example to `C:\Games\Chrysalis\`.
-2. Run it. The file is not signed, so SmartScreen shows a warning the first time.
-3. Follow the setup wizard. It ends with a library scan.
+Download `ChrysalisSetup.exe` from the latest release and run it. It installs for your user only and needs no administrator rights.
+It is the app itself under another name, and **Installed apps** in Windows removes it again.
+It is not code-signed, so Windows SmartScreen may show a warning first: choose **More info**, then **Run anyway**.
 
-There is no installer. Your library, settings, artwork and log are in `%LOCALAPPDATA%\Chrysalis`.
-To remove the app, turn off **Settings > System & Advanced > Start with Windows**, use **Restore Stock Windows** if you applied
-desktop changes, then delete the exe and that folder.
+Chrysalis looks for new releases in the background, checks the download against GitHub's published SHA-256, and installs it when you close Chrysalis.
+**Settings > System & Advanced** has the switch, a manual check and **Install now**.
+
+To release a version: change `version` in `Cargo.toml`, commit, push, and run `./release.sh`. It tests, builds and uploads the installer.
+
+Your library, settings, artwork and log are in `%LOCALAPPDATA%\Chrysalis`. Removing the app keeps them, so delete that folder
+yourself if you want them gone. If you applied desktop changes, use **Restore Stock Windows** before you remove the app.
 
 ## Controls
 
@@ -30,6 +34,15 @@ desktop changes, then delete the exe and that folder.
 
 Touch and keyboard also work. Tapping rows in long lists is only partly supported.
 
+## In-game menu and media
+
+Hold **View (Select)** for about a second during a game. The menu has Resume, Controller settings, Quick Settings, Exit game and
+Force exit, and shows what any app on the PC is playing, with play, pause, next and previous. The Menu button on the home screen
+shows the same player. **Settings > System & Advanced > In-game menu** changes or turns off the button.
+
+The menu opens Chrysalis in front of the game; it is not drawn over it. The game also receives the button you hold, and most games keep
+running behind the menu unless they pause themselves. Force exit loses unsaved progress.
+
 ## Artwork and metadata
 
 Games appear without any key. Artwork needs at least one, in **Settings > Integrations**:
@@ -40,16 +53,6 @@ Games appear without any key. Artwork needs at least one, in **Settings > Integr
 
 Keys are encrypted for your Windows account and are never written to the settings file or the log.
 HowLongToBeat does not allow automated access, so time to beat comes from IGDB.
-
-## Install and update
-
-Download `ChrysalisSetup.exe` from the latest release and run it. It installs for your user only and needs no administrator rights.
-The installer is not code-signed, so Windows SmartScreen may show a warning first: choose **More info**, then **Run anyway**.
-
-Chrysalis looks for new releases in the background, checks the download against GitHub's published SHA-256, and installs it when you close Chrysalis.
-**Settings > System & Advanced** has the switch, a manual check and **Install now**.
-
-To release a version: change `version` in `Cargo.toml`, commit, and push a tag such as `v0.2.0`. GitHub Actions tests, builds and publishes it.
 
 ## Importing ROMs
 
@@ -93,6 +96,8 @@ These need a real device:
 - Every hardware control, and Armoury Crate detection.
 - Desktop changes and their restore.
 - Optimize Handheld: reading and unpinning taskbar buttons, and removing apps.
+- The in-game menu button, exiting games, and media controls.
+- Sort Downloads on a real Downloads folder, and updating from one release to the next.
 - 120 FPS on the handheld GPU, and start-up under 100 ms. The log records the first-frame time of every start.
 - Live answers from SteamGridDB, IGDB and ScreenScraper.
 

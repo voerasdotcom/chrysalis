@@ -1,14 +1,16 @@
 //! Start menu, item menus, search, and small prompts.
 use super::{keyboard::*, kit::*, *};
-use crate::{config::Sort, gfx::{draw::*, icons::Icon}};
+use crate::{config::{GameButton, Sort}, gfx::{draw::*, icons::Icon}, sys::{hardware::{Change, PadMode}, status::{MediaKey, Set}}};
 
 type Act = Box<dyn FnMut(&mut Ctx) -> Nav>;
 
 /// A titled list where each row carries what it does.
-pub struct Menu { title: String, rows: Vec<Row>, acts: Vec<Act>, list: List, slide: f32 }
+pub struct Menu { /// The first row is the media player.
+    media: bool, /// Sent when the menu is closed with B.
+    on_back: Option<AppCmd>, title: String, rows: Vec<Row>, acts: Vec<Act>, list: List, slide: f32 }
 
 impl Menu {
-    pub fn new(title: impl Into<String>) -> Self { Self { title: title.into(), rows: vec![], acts: vec![], list: List::default(), slide: 0. } }
+    pub fn new(title: impl Into<String>) -> Self { Self { media: false, on_back: None, title: title.into(), rows: vec![], acts: vec![], list: List::default(), slide: 0. } }
     pub fn add(&mut self, icon: Icon, title: impl Into<String>, act: impl FnMut(&mut Ctx) -> Nav + 'static) { self.row(Row::new(title, Value::None).icon(icon), act) }
     pub fn row(&mut self, row: Row, act: impl FnMut(&mut Ctx) -> Nav + 'static) { self.rows.push(row); self.acts.push(Box::new(act)) }
     /// Send one command and close.
@@ -17,12 +19,18 @@ impl Menu {
 
 impl Screen for Menu {
     fn handle(&mut self, a: Action, ctx: &mut Ctx) -> Nav {
+        if self.media { self.rows[0] = media_row(ctx) }
         match a {
-            Action::B | Action::Start => { ctx.sfx(Sfx::Back); Nav::Pop }
-            _ => match self.list.handle(&a, &self.rows, ctx) { ListEvent::Activate(i) => self.acts[i](ctx), _ => Nav::Stay },
+            Action::B | Action::Start => { ctx.sfx(Sfx::Back); if let Some(c) = self.on_back.clone() { ctx.send(c) } Nav::Pop }
+            _ => match self.list.handle(&a, &self.rows, ctx) {
+                ListEvent::Adjust(0, step) if self.media => { ctx.send(AppCmd::SetStatus(Set::Media(if step > 0 { MediaKey::Next } else { MediaKey::Previous }))); Nav::Stay }
+                ListEvent::Activate(i) | ListEvent::Adjust(i, _) => self.acts[i](ctx),
+                _ => Nav::Stay,
+            },
         }
     }
     fn draw(&mut self, dl: &mut DrawList, ctx: &Ctx) -> bool {
+        if self.media { self.rows[0] = media_row(ctx) }
         let busy = approach(&mut self.slide, 1., 18., ctx.dt);
         dl.rect(SCREEN, 0., Color::BLACK.alpha(0.45 * self.slide));
         let h = (self.rows.len() as f32 * 92. + 140.).min(900.);
@@ -31,12 +39,73 @@ impl Screen for Menu {
         dl.text(Rect::new(r.x + 36., r.y + 20., r.w - 72., 70.), self.title.as_str(), 36., Weight::Bold, ctx.theme.text, Align::Left);
         self.list.draw(dl, ctx, Rect::new(r.x + 14., r.y + 100., r.w - 28., r.h - 124.), &self.rows) | busy
     }
-    fn hints(&self, _: &Ctx) -> Vec<(Button, String)> { vec![(Button::A, "Choose".into()), (Button::B, "Close".into())] }
+    fn hints(&self, ctx: &Ctx) -> Vec<(Button, String)> {
+        if self.media && self.list.sel == 0 && ctx.status.media.is_some() { return vec![(Button::Dpad, "Previous / next track".into()), (Button::A, "Play / pause".into()), (Button::B, "Close".into())] }
+        vec![(Button::A, "Choose".into()), (Button::B, "Close".into())]
+    }
     fn overlay(&self) -> bool { true }
 }
 
+fn media_row(ctx: &Ctx) -> Row {
+    match &ctx.status.media {
+        Some(m) => {
+            let r = Row::new(if m.title.is_empty() { "Unknown title" } else { m.title.as_str() }, Value::Choice(if m.playing { "Playing" } else { "Paused" }.into())).icon(Icon::Play);
+            if m.artist.is_empty() { r } else { r.detail(m.artist.as_str()) }
+        }
+        None => Row::new("Nothing is playing", Value::None).detail("Shows music and videos from other apps").icon(Icon::Play).enabled(false),
+    }
+}
+
+/// Menu that starts with the media player. The row below it is selected, so opening the menu and pressing A works as before.
+fn with_media(ctx: &Ctx, title: impl Into<String>) -> Menu {
+    let mut m = Menu::new(title);
+    m.media = true;
+    m.row(media_row(ctx), |ctx| { ctx.send(AppCmd::SetStatus(Set::Media(MediaKey::Toggle))); Nav::Stay });
+    m.list.sel = 1;
+    m
+}
+
+/// Opened by holding a button during a game.
+pub fn in_game(ctx: &Ctx, id: GameId) -> Menu {
+    let game = ctx.game(id);
+    let title = game.map_or("Game".into(), |g| g.title.clone());
+    let mut m = with_media(ctx, title.clone());
+    m.on_back = Some(AppCmd::ResumeGame);
+    m.add(Icon::Play, "Resume game", |ctx| { ctx.send(AppCmd::ResumeGame); Nav::Pop });
+    m.add(Icon::Gamepad, "Controller settings", move |ctx| Nav::Push(Box::new(controller(ctx, id))));
+    m.add(Icon::Sun, "Quick Settings", |_| Nav::Push(Box::new(chrome::QuickSettings::default())));
+    let t = title.clone();
+    m.add(Icon::Close, "Exit game", move |_| Nav::Push(Box::new(Confirm::new(format!("Exit {t}?"),
+        vec!["Asks the game to close, like its own close button.".into(), "Save first: not every game does that by itself.".into()], "Exit game", AppCmd::CloseGame { force: false }))));
+    m.row(Row::new("Force exit", Value::Danger).icon(Icon::Warning), move |_| Nav::Push(Box::new(Confirm::new(format!("Force {title} to close?"),
+        vec!["For a game that no longer responds.".into(), "Progress since your last save is lost.".into()], "Force exit", AppCmd::CloseGame { force: true }))));
+    m
+}
+
+fn controller(ctx: &Ctx, id: GameId) -> Menu {
+    let mut m = Menu::new("Controller settings");
+    let button = GameButton::ALL.iter().position(|b| b.0 == ctx.cfg.game_button).unwrap_or(0);
+    m.row(Row::new("In-game menu", Value::Choice(GameButton::ALL[button].1.into())).icon(Icon::Layers), move |ctx| {
+        ctx.config(|c| c.game_button = GameButton::ALL[(button + 1) % GameButton::ALL.len()].0);
+        Nav::Replace(Box::new(controller(ctx, id)))
+    });
+    if ctx.hw.caps.pad_mode {
+        for (mode, label) in [(PadMode::Gamepad, "Gamepad mode"), (PadMode::Desktop, "Mouse and keyboard mode")] {
+            m.add(Icon::Gamepad, label, move |_| Nav::Push(Box::new(Confirm::new("Switch controller mode?",
+                vec!["This replaces button remaps made in Armoury Crate.".into(), "The back buttons are left alone.".into()], "Switch", AppCmd::Hardware(Change::PadMode(mode))))));
+        }
+    }
+    if ctx.hw.caps.armoury_crate { m.cmd(Icon::Handheld, "Open Armoury Crate", AppCmd::OpenArmouryCrate) }
+    // Steam's own layout editor, for games Steam starts.
+    if let Some(LaunchTarget::Shell(s)) = ctx.game(id).map(|g| &g.launch.target) && let Some(app) = s.strip_prefix("steam://rungameid/") {
+        m.cmd(Icon::Edit, "Steam controller layout", AppCmd::OpenUri(format!("steam://controllerconfig/{app}")));
+    }
+    m
+}
+
 pub fn start(ctx: &Ctx) -> Menu {
-    let mut m = Menu::new("Menu");
+    let mut m = with_media(ctx, "Menu");
+    if ctx.playing.is_some() { m.cmd(Icon::Gamepad, "Current game", AppCmd::GameMenu) }
     m.add(Icon::Desktop, "Exit to Desktop", |ctx| { ctx.send(AppCmd::ExitToDesktop { close: false }); Nav::Pop });
     m.add(Icon::Sun, "Quick Settings", |_| Nav::Replace(Box::new(chrome::QuickSettings::default())));
     m.add(Icon::Edit, "Edit Grid", |ctx| { ctx.grid_req = Some(GridReq::Edit); Nav::Home });
@@ -288,6 +357,22 @@ impl Search {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn game_menu_controls_media_and_returns_to_the_game() {
+        let mut c = crate::ui::home::tests::ctx(3);
+        let id = c.games[0].id;
+        c.playing = Some(id);
+        c.status.media = Some(Default::default());
+        let mut m = in_game(&c, id);
+        let mut go = |a, c: &mut Ctx| { c.cmds.clear(); let n = m.handle(a, c); c.cmds.retain(|x| !matches!(x, AppCmd::Sfx(_))); (std::mem::take(&mut c.cmds), n) };
+        assert!(matches!(go(Action::B, &mut c), (v, Nav::Pop) if matches!(v[..], [AppCmd::ResumeGame])));
+        go(Action::Move(Dir::Up, false), &mut c);
+        assert!(matches!(&go(Action::A, &mut c).0[..], [AppCmd::SetStatus(Set::Media(MediaKey::Toggle))]));
+        assert!(matches!(&go(Action::Move(Dir::Right, false), &mut c).0[..], [AppCmd::SetStatus(Set::Media(MediaKey::Next))]));
+        c.status.media = None;
+        assert!(go(Action::A, &mut c).0.is_empty(), "nothing to play");
+        assert!(go(Action::Move(Dir::Left, false), &mut c).0.is_empty());
+    }
     #[test]
     fn args_round_trip() {
         for s in [r#"--fullscreen -w 1920"#, r#"-mod "C:\My Mods\x" -y"#, r#""" a"#] { assert_eq!(join_args(&split_args(s)), s) }

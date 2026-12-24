@@ -2,7 +2,7 @@
 use crate::{audio::Audio, config::*, db::Db, gfx::{draw::*, renderer::Renderer}, library, model::*, scrape, sys, theme::{self, Theme}, ui::{self, *}};
 use anyhow::{Context as _, Result};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}, mpsc::{Sender, channel}};
+use std::sync::{Arc, atomic::{AtomicBool, AtomicU16, Ordering::Relaxed}, mpsc::{Sender, channel}};
 use std::time::{Duration, Instant};
 use winit::{application::ApplicationHandler, event::*, event_loop::*, keyboard::{Key, NamedKey}, window::{Fullscreen, Window, WindowId}};
 
@@ -44,6 +44,8 @@ pub enum Ev {
     Toast(String, bool),
     Session(GameId, sys::launch::Event),
     Minimize, Quit,
+    /// The in-game menu button was held; carries the window that was in front.
+    GameMenu(isize),
     /// Time to look for an update, if the user wants that.
     UpdateDue,
     UpdateReady(crate::update::Update),
@@ -153,11 +155,35 @@ struct App {
     toasts: Vec<Toast>, back: Backdrop, focused: bool, dirty: bool, busy: bool, touch: Option<(f64, f64)>, mouse: (f64, f64), autostart: bool, failures: u32, fatal: Option<anyhow::Error>,
     /// Installed on exit.
     update: Option<crate::update::Update>, relaunch: bool,
+    /// Buttons that open the in-game menu.
+    menu_button: Arc<AtomicU16>,
+    /// While that menu is open: how many screens are below it, and the window to go back to (0 = unknown).
+    game_menu: Option<(usize, isize)>,
 }
 
 impl App {
     fn now(&self) -> f64 { self.start.elapsed().as_secs_f64() }
     fn zooms(&self) -> usize { self.ctx.cfg.densities.len() }
+    fn open_game_menu(&mut self, front: isize) {
+        let Some(id) = self.ctx.playing else { return };
+        self.close_game_menu();
+        self.game_menu = Some((self.stack.len(), front));
+        self.stack.push(Box::new(menus::in_game(&self.ctx, id)));
+    }
+
+    /// Leaves the screens below it alone. Returns the window that was in front before.
+    fn close_game_menu(&mut self) -> isize {
+        let Some((below, front)) = self.game_menu.take() else { return 0 };
+        self.stack.truncate(below);
+        front
+    }
+
+    fn resume_game(&mut self) {
+        let front = self.close_game_menu();
+        if self.ctx.playing.is_none() { return }
+        if front != 0 { sys::desktop::take_focus(front) } else if let Some(w) = &self.window { w.set_minimized(true) }
+    }
+
     /// On its own thread: a slow download must not hold up scans.
     fn check_update(&self, asked: bool) {
         let (out, dir) = (self.out.clone(), self.paths.dir.clone());
@@ -221,10 +247,17 @@ impl App {
         self.ctx.playing = Some(id);
         self.toast(format!("Starting {}", g.title), false);
         let (out, path, track) = (self.out.clone(), self.paths.db(), self.ctx.cfg.playtime_tracking);
+        let (button, awake) = (self.menu_button.clone(), self.awake.clone());
         let spawned = std::thread::Builder::new().name("session".into()).spawn(move || {
             use sys::launch::Event::*;
             let db = Db::open(&path).map_err(|e| log::error!("session db: {e:#}")).ok().filter(|_| track);
             let (mut session, mut ended) = (None, false);
+            let done = Arc::new(AtomicBool::new(false));
+            {
+                let (done, out) = (done.clone(), out.clone());
+                // Chrysalis sleeps behind a game, so this is the only thing that reads the controller then.
+                std::thread::spawn(move || sys::launch::watch_button(&button, || !awake.load(Relaxed), &done, || out.send(Ev::GameMenu(sys::desktop::foreground()))));
+            }
             let r = sys::launch::run(&g.launch, |e| {
                 let w = match (&e, &db, session) {
                     (Started, Some(db), None) => db.start_session(id).map(|s| session = Some(s)),
@@ -236,6 +269,7 @@ impl App {
                 ended |= matches!(e, Ended { .. } | Failed(_));
                 if !matches!(e, Tick { .. }) { out.send(Ev::Session(id, e)) }
             });
+            done.store(true, Relaxed);
             if !ended { out.send(Ev::Session(id, Failed(r.err().map_or("The game could not be started".into(), |e| e.to_string())))) }
         });
         if let Err(e) = spawned { self.ctx.playing = None; self.toast(format!("Can't start the game: {e}"), true) }
@@ -259,6 +293,7 @@ impl App {
 
     fn save_config(&mut self, new: Config) {
         let old = std::mem::replace(&mut self.applied, new.clone());
+        self.menu_button.store(new.game_button.mask(), Relaxed);
         let path = self.paths.settings();
         let c = new.clone();
         self.db.run(move |_, out| { out.report("Can't save settings", c.save(&path)); });
@@ -318,6 +353,13 @@ impl App {
                     out.send(Ev::Riced(sys::rice::is_applied(&dir)));
                     look_for_bloat(out, &dir);
                 }) }
+                AppCmd::GameMenu => self.open_game_menu(0),
+                AppCmd::ResumeGame => self.resume_game(),
+                AppCmd::CloseGame { force } => {
+                    sys::launch::close(force);
+                    // Back to the game, where it may ask whether to save.
+                    if force { self.close_game_menu(); } else { self.resume_game() }
+                }
                 AppCmd::CheckUpdate => { self.toast("Checking for updates".into(), false); self.check_update(true) }
                 AppCmd::InstallUpdate => if self.ctx.playing.is_some() { self.toast("Close your game first".into(), true) } else { self.relaunch = true; self.out.send(Ev::Quit) },
                 AppCmd::Rescan => self.rescan(),
@@ -586,6 +628,7 @@ impl ApplicationHandler<Ev> for App {
             Ev::Session(_, sys::launch::Event::Tick { .. }) => {}
             Ev::Session(_, e) => {
                 self.ctx.playing = None;
+                self.close_game_menu();
                 self.set_awake(true);
                 if let Some(h) = self.window.as_deref().and_then(hwnd) { self.os.run(move |_, out| { out.report("Can't return to Chrysalis", sys::desktop::restore_focus(h)); }) }
                 if let sys::launch::Event::Failed(m) = e { self.toast(m, true) }
@@ -595,6 +638,11 @@ impl ApplicationHandler<Ev> for App {
             }
             Ev::Minimize => { if let Some(w) = &self.window { w.set_minimized(true) } self.set_awake(false) }
             Ev::Quit => el.exit(),
+            Ev::GameMenu(front) => if self.ctx.playing.is_some() && let Some(h) = self.window.as_deref().and_then(hwnd) {
+                self.open_game_menu(if front == h { 0 } else { front });
+                self.set_awake(true);
+                sys::desktop::take_focus(h);
+            },
             Ev::UpdateDue => if self.ctx.cfg.auto_update && self.update.is_none() && self.ctx.playing.is_none() { self.check_update(false) },
             Ev::UpdateReady(u) => {
                 self.toast(format!("Chrysalis {} is ready. It installs when you close Chrysalis", u.version), false);
@@ -704,6 +752,7 @@ pub fn run() -> Result<()> {
         pads: Default::default(), start, last: Instant::now(), last_input: 0., minute: 0, toasts: vec![],
         back: Backdrop { from: None, to: None, t: 1., want: None, since: 0. }, focused: false, dirty: true, busy: false, touch: None, mouse: (0., 0.),
         autostart: std::env::args().any(|a| a == "--autostart"), failures: 0, fatal: None, paths, update: None, relaunch: false,
+        menu_button: Arc::new(AtomicU16::new(cfg.game_button.mask())), game_menu: None,
     };
     app.ctx.updater = crate::update::available();
     if app.ctx.updater {

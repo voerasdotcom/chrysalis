@@ -1,6 +1,6 @@
 //! Settings, with Cocoon's category names. Rows are rebuilt from `Ctx` every time, so nothing here goes stale.
 use super::{chrome::{cycle, step_refresh}, keyboard::{KeyEvent, Keyboard}, kit::*, *};
-use crate::{config::{Material, RowStyle, ThemeMode}, gfx::{draw::*, icons::Icon}, sys::{hardware::*, rice}};
+use crate::{config::{GameButton, Material, RowStyle, ThemeMode}, gfx::{draw::*, icons::Icon}, sys::{hardware::*, rice}};
 
 const CATS: [(&str, Icon); 6] = [("Personalization", Icon::Palette), ("Library & Data", Icon::Folder), ("Integrations", Icon::Lock),
     ("Handheld Hardware", Icon::Handheld), ("Desktop", Icon::Desktop), ("System & Advanced", Icon::Settings)];
@@ -77,7 +77,7 @@ enum Key {
     RootMode, RootPlatform, RootIgnore, RootRemove, Pattern(usize), AddPattern, Emulator(String), Player(String),
     Secret(&'static str, &'static str),
     Profile, Watt(usize), ApplyWatts, CpuBoost, FanPage, FanPoint(usize, bool), ApplyFan, LedMode, LedColor, LedBright, LedSync,
-    Vram, ApplyVram, Pad(PadMode), Refresh, Armoury, Part(usize), Rice, Restore, Tracking, Startup, Clock24, AutoUpdate, CheckUpdate, InstallUpdate,
+    Vram, ApplyVram, Pad(PadMode), Refresh, Armoury, Part(usize), Rice, Restore, Tracking, Startup, Clock24, AutoUpdate, GameButton, CheckUpdate, InstallUpdate,
 }
 
 enum Edit { Pattern(Option<PathBuf>, Option<usize>), Platform(PathBuf), Secret(&'static str) }
@@ -289,6 +289,8 @@ impl Settings {
                 _ => {
                     add(toggle("Game Session Tracking", c.playtime_tracking).icon(Icon::Clock), Key::Tracking);
                     add(toggle("Start with Windows", c.start_with_windows).icon(Icon::Power), Key::Startup);
+                    let hold = GameButton::ALL.iter().find(|b| b.0 == c.game_button).map_or("Off", |b| b.1);
+                    add(choice("In-game menu", hold).detail("Media, controller settings and exit, while a game runs").icon(Icon::Gamepad), Key::GameButton);
                     add(toggle("24-hour clock", c.clock_24h), Key::Clock24);
                     let version = format!("This is version {}", env!("CARGO_PKG_VERSION"));
                     add(toggle("Automatic updates", c.auto_update).icon(Icon::Refresh).enabled(ctx.updater)
@@ -461,6 +463,10 @@ impl Settings {
                 "Restore", AppCmd::RiceRestore))),
             Key::Tracking => ctx.config(|c| c.playtime_tracking = !c.playtime_tracking),
             Key::Startup => ctx.config(|c| c.start_with_windows = !c.start_with_windows),
+            Key::GameButton => {
+                let (n, at) = (GameButton::ALL.len(), GameButton::ALL.iter().position(|b| b.0 == ctx.cfg.game_button).unwrap_or(0));
+                ctx.config(|c| c.game_button = GameButton::ALL[(at + if s < 0 { n - 1 } else { 1 }) % n].0);
+            }
             Key::AutoUpdate => ctx.config(|c| c.auto_update = !c.auto_update),
             Key::CheckUpdate => ctx.send(AppCmd::CheckUpdate),
             Key::InstallUpdate => ctx.send(AppCmd::InstallUpdate),

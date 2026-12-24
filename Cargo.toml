@@ -76,6 +76,7 @@ windows = { version = "0.62", features = [
     "ApplicationModel",
     "ApplicationModel_Core",
     "Management_Deployment",
+    "Media_Control",
     "Storage",
     "UI_ViewManagement",
     "UI",

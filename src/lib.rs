@@ -7,6 +7,7 @@ pub mod gfx;
 pub mod library;
 pub mod model;
 pub mod scrape;
+pub mod setup;
 pub mod sys;
 pub mod theme;
 pub mod ui;

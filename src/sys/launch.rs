@@ -1,7 +1,7 @@
 //! Start a game, follow its process tree, report the session.
 use crate::model::LaunchSpec;
 use anyhow::{Context, Result, bail, ensure};
-use std::{path::Path, process::{Command, Stdio}, time::{Duration, Instant}};
+use std::{sync::atomic::{AtomicBool, AtomicU8, AtomicU16, Ordering}, path::Path, process::{Command, Stdio}, time::{Duration, Instant}};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -22,6 +22,25 @@ const TICK: f64 = 30.;
 const MAX_STEP: f64 = 5.;
 const SCRIPT_LIMIT: Duration = Duration::from_secs(30);
 
+/// 0 nothing, 1 ask the game to close, 2 end its processes.
+static CLOSE: AtomicU8 = AtomicU8::new(0);
+
+/// Closes the running game: politely, like its own X button, or by force. Takes up to two seconds to be noticed.
+pub fn close(force: bool) { CLOSE.store(if force { 2 } else { 1 }, Ordering::Relaxed) }
+
+/// Calls `open` each time every button in `mask` was held for a moment, until `done`. Only while `watching`.
+pub fn watch_button(mask: &AtomicU16, watching: impl Fn() -> bool, done: &AtomicBool, mut open: impl FnMut()) {
+    let mut held = 0;
+    while !done.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(50));
+        let m = mask.load(Ordering::Relaxed);
+        held = if m != 0 && watching() && super::pad::poll().buttons & m == m { held + 1 } else { 0 };
+        if held == HOLD_CHECKS { open() }
+    }
+}
+/// 0.7 s: longer than a press meant for the game.
+const HOLD_CHECKS: u32 = 14;
+
 /// Blocks for the whole session; run on its own thread. Always finishes with `Ended` or `Failed`.
 pub fn run(spec: &LaunchSpec, mut on: impl FnMut(Event)) -> Result<()> {
     let end = script(spec.pre.as_deref(), SCRIPT_LIMIT).context("The script before the game failed").and_then(|()| session(spec, &mut on));
@@ -33,7 +52,9 @@ pub fn run(spec: &LaunchSpec, mut on: impl FnMut(Event)) -> Result<()> {
 fn session(spec: &LaunchSpec, on: &mut impl FnMut(Event)) -> Result<Event> {
     let mut watch = os::Watch::start(spec)?;
     let mut t = Tracker::new(os::now());
+    CLOSE.store(0, Ordering::Relaxed);
     loop {
+        match CLOSE.swap(0, Ordering::Relaxed) { 0 => {} how => watch.close(how == 2) }
         let (alive, front) = watch.poll();
         match t.step(os::now(), alive, front) {
             Some(e @ (Event::Ended { .. } | Event::Failed(_))) => return Ok(e),
@@ -416,6 +437,31 @@ mod os {
             }
         }
 
+        /// Only processes that belong to the game.
+        pub fn close(&mut self, force: bool) {
+            use windows::Win32::{Foundation::{HWND, LPARAM, WPARAM}, UI::WindowsAndMessaging::*};
+            use windows::core::BOOL;
+            self.scan(desktop::foreground_pid(), now());
+            if force {
+                for pid in self.games.keys() {
+                    let ended = open(*pid, PROCESS_TERMINATE).is_some_and(|h| unsafe { TerminateProcess(*h, 1) }.is_ok());
+                    if !ended { log::warn!("game process {pid} could not be ended") }
+                }
+                return;
+            }
+            unsafe extern "system" fn ask(h: HWND, pids: LPARAM) -> BOOL {
+                let pids = unsafe { &*(pids.0 as *const Vec<u32>) };
+                let mut pid = 0;
+                unsafe {
+                    GetWindowThreadProcessId(h, Some(&mut pid));
+                    if pids.contains(&pid) && IsWindowVisible(h).as_bool() { let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)); }
+                }
+                true.into()
+            }
+            let pids: Vec<u32> = self.games.keys().copied().collect();
+            let _ = unsafe { EnumWindows(Some(ask), LPARAM(&raw const pids as isize)) };
+        }
+
         /// Until a game process exits, or it is time to look again.
         pub fn wait(&mut self) {
             let handles: Vec<HANDLE> = self.games.values().flatten().take(64).map(|h| **h).collect();
@@ -459,6 +505,7 @@ mod os {
             let LaunchTarget::Exe(exe) = &spec.target else { return crate::sys::unsupported() };
             Ok(Self(command(exe, spec).spawn().with_context(|| format!("Could not start {}", exe.display()))?))
         }
+        pub fn close(&mut self, _force: bool) { let _ = self.0.kill(); }
         pub fn poll(&mut self) -> (bool, Front) { (matches!(self.0.try_wait(), Ok(None)), Front::Game) }
         pub fn wait(&mut self) { std::thread::sleep(Duration::from_secs(1)) }
     }

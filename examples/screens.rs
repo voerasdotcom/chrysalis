@@ -57,7 +57,7 @@ fn sample(dir: &Path) -> Ctx {
     c.folders = vec![(f(1, "Favorites", "sunflower", SmartRule::Favorites), all[..4].to_vec()), (f(2, "Ports & Recomps", "dawn", SmartRule::Source(Source::Port)), all[4..7].to_vec()),
         (f(3, "SNES", "wisteria", SmartRule::Platform("snes".into())), all[7..9].to_vec())];
     c.shots = c.games.iter().filter(|g| !g.art.screenshots.is_empty()).take(6).map(|g| (Some(g.id), g.art.screenshots.clone())).collect();
-    c.status = status::Status { battery_pct: Some(76), charging: false, wifi: status::Radio::Connected, bluetooth: status::Radio::On, volume: Some(0.45), muted: false, brightness: Some(60), refresh_hz: Some(120), refresh_options: vec![60, 120], dnd: None };
+    c.status = status::Status { media: Some(status::Media { title: "Night Drive".into(), artist: "Test Artist".into(), playing: true }), battery_pct: Some(76), charging: false, wifi: status::Radio::Connected, bluetooth: status::Radio::On, volume: Some(0.45), muted: false, brightness: Some(60), refresh_hz: Some(120), refresh_options: vec![60, 120], dnd: None };
     c.hw = hw::State { model: hw::Model::RogAlly, model_name: "ROG Ally RC71L".into(),
         caps: hw::Caps { profiles: true, watts: Some((7, 30)), fan_curve: true, cpu_boost: true, led: true, vram_options: vec![hw::Vram::Auto, hw::Vram::Gb(4), hw::Vram::Gb(6), hw::Vram::Gb(8)], pad_mode: true, armoury_crate: true, handheld_companion: false },
         profile: Some(hw::Profile::Performance), watts: Some(hw::Watts { sustained: 15, slow: 20, fast: 25 }), cpu_boost: Some(true), fan_rpm: Some(3200), cpu_temp_c: Some(61), vram: Some(hw::Vram::Gb(4)), vram_now_mb: Some(4096), vrr: None };
@@ -164,6 +164,15 @@ fn main() {
     screen.update(&mut d);
     d.downloads = Some(dls::Plan { places: dls::Places { from: "C:/Users/me/Downloads".into(), roms: "D:/ROMs".into(), emulators: "C:/Users/me/Emulators".into(), ports: "C:/Users/me/Games/Ports".into() }, ..Default::default() });
     st.shot("downloads_folders", &mut d, &mut [Box::new(screen)], &[Action::Move(Dir::Down, false), Action::A]);
+    {
+        let mut c = fresh(&|_| {});
+        let id = c.games[0].id;
+        c.playing = Some(id);
+        let m = Box::new(menus::in_game(&c, id));
+        st.shot("game_menu", &mut c, &mut [home(), m], &mv(Dir::Up, 1));
+        let m = Box::new(menus::in_game(&c, id));
+        st.shot("game_exit", &mut c, &mut [home(), m], &mv(Dir::Down, 3));
+    }
     st.shot("start_menu", &mut fresh(&|_| {}), &mut [Box::new(menus::start(&fresh(&|_| {})))], &mv(Dir::Down, 7));
     for i in 0..8 { st.shot(&format!("wizard_{i}"), &mut c, &mut [Box::new(wizard::Wizard::default())], &(0..i).flat_map(|_| [vec![Action::Move(Dir::Down, true); 12], vec![Action::A]].concat()).collect::<Vec<_>>()) }
 }

@@ -240,7 +240,7 @@ pub(crate) mod sample {
             layouts: vec![],
             roots: vec![WatchedRoot { id: 1, path: "/games".into(), rule: WatchRule { mode: ScanMode::Flat, platform: None, ignore: vec![], exe_override: Default::default() } }],
             shots: vec![(Some(1), (0..30).map(|i| format!("{i}.png").into()).collect()), (None, vec!["u.png".into()])],
-            status: sys::status::Status { battery_pct: Some(8), charging: true, wifi: sys::status::Radio::Connected, bluetooth: sys::status::Radio::On,
+            status: sys::status::Status { media: Some(sys::status::Media { title: "Night Drive".into(), artist: "Test Artist".into(), playing: true }), battery_pct: Some(8), charging: true, wifi: sys::status::Radio::Connected, bluetooth: sys::status::Radio::On,
                 volume: Some(0.5), brightness: Some(50), refresh_hz: Some(120), refresh_options: vec![60, 120], dnd: None, muted: false },
             hw: sys::hardware::State { model: sys::hardware::Model::RogAlly, model_name: "ROG Ally".into(),
                 caps: sys::hardware::Caps { profiles: true, watts: Some((7, 30)), fan_curve: true, cpu_boost: true, led: true,

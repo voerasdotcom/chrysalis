@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 fn main() {
-    if let Err(e) = chrysalis::app::run() {
+    let r = chrysalis::setup::run().and_then(|done| if done { Ok(()) } else { chrysalis::app::run() });
+    if let Err(e) = r {
         log::error!("{e:#}");
         eprintln!("{e:#}");
         chrysalis::sys::desktop::alert(&format!("{e:#}"));

@@ -556,7 +556,7 @@ impl Screen for Home {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::{db::Db, theme::Theme};
 
@@ -579,6 +579,7 @@ mod tests {
             let mut c = ctx(n);
             let all = c.games.clone();
             let mut stack: Vec<Box<dyn Screen>> = vec![Box::new(Home::default())];
+            if n == 40 { let id = all[0].id; c.playing = Some(id); stack.push(Box::new(menus::in_game(&c, id))) }
             let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
             let mut rnd = |m: u64| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x % m };
             for i in 0..4000 {

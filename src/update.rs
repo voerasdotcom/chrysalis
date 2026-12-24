@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// "owner/name". GitHub sets it for its own builds; a build made elsewhere has no updater.
+/// "owner/name", set by release.sh. A build made without it has no updater.
 const REPO: Option<&str> = option_env!("GITHUB_REPOSITORY");
 const INSTALLER: &str = "ChrysalisSetup.exe";
 const MAX_SIZE: u64 = 200 << 20;
@@ -19,10 +19,8 @@ struct Release { tag_name: String, assets: Vec<Asset> }
 #[derive(Deserialize)]
 struct Asset { name: String, browser_download_url: String, size: u64, digest: Option<String> }
 
-/// Only an installed copy can be updated. A loose exe has no uninstaller beside it.
-pub fn available() -> bool {
-    REPO.is_some() && std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("unins000.exe").is_file())).unwrap_or(false)
-}
+/// Only an installed copy can be updated.
+pub fn available() -> bool { REPO.is_some() && crate::setup::is_installed() }
 
 fn numbers(v: &str) -> Option<[u32; 3]> {
     let n: Vec<u32> = v.trim_start_matches('v').split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
@@ -77,8 +75,8 @@ pub fn check(dir: &Path) -> Result<Option<Update>> {
 /// Starts the installer, which waits for this program to close.
 pub fn install(u: &Update, relaunch: bool) -> Result<()> {
     let mut c = std::process::Command::new(&u.installer);
-    c.args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]);
-    if relaunch { c.arg("/RELAUNCH=1"); }
+    c.arg("--silent");
+    if relaunch { c.arg("--relaunch"); }
     c.spawn().context("The update could not be started")?;
     Ok(())
 }
