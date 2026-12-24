@@ -165,7 +165,11 @@ impl App {
                 let roots = db.watched_roots()?;
                 let scan = library::scan_all(&cfg, &roots, &platforms, &mut |s| out.send(Ev::Busy(Some((s.into(), None)))));
                 errors.extend(scan.errors);
-                db.upsert_scan(&scan.found, &scan.scanned, &scan.under)
+                let had_ports = db.has_source(Source::Port)?;
+                db.upsert_scan(&scan.found, &scan.scanned, &scan.under)?;
+                // Only on the first port ever found, so a deleted folder does not come back.
+                if !had_ports && db.has_source(Source::Port)? { db.add_folder("Ports & Recomps", "dawn", None, Some(&SmartRule::Source(Source::Port)))?; }
+                Ok(())
             })();
             out.report("Scan failed", r);
             for e in errors { out.send(Ev::Toast(e, true)) }
