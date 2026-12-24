@@ -77,7 +77,7 @@ enum Key {
     RootMode, RootPlatform, RootIgnore, RootRemove, Pattern(usize), AddPattern, Emulator(String), Player(String),
     Secret(&'static str, &'static str),
     Profile, Watt(usize), ApplyWatts, CpuBoost, FanPage, FanPoint(usize, bool), ApplyFan, LedMode, LedColor, LedBright, LedSync,
-    Vram, ApplyVram, Pad, Refresh, Armoury, Part(usize), Rice, Restore, Tracking, Startup, Clock24,
+    Vram, ApplyVram, Pad(PadMode), Refresh, Armoury, Part(usize), Rice, Restore, Tracking, Startup, Clock24,
 }
 
 enum Edit { Pattern(Option<PathBuf>, Option<usize>), Platform(PathBuf), Secret(&'static str) }
@@ -89,7 +89,7 @@ pub struct Settings {
     top_sel: usize,
     /// Ricing parts, all off until chosen. Choosing changes nothing in Windows.
     parts: [bool; 7],
-    watts: Option<Watts>, curve: Option<FanCurve>, led: Option<Led>, vram: Option<Vram>, pad: Option<PadMode>,
+    watts: Option<Watts>, curve: Option<FanCurve>, led: Option<Led>, vram: Option<Vram>,
     kb: Option<(Keyboard, Edit)>,
     emulator: String,
 }
@@ -265,7 +265,8 @@ impl Settings {
                             add(Row::new("Apply VRAM size", Value::None).detail("Needs a restart"), Key::ApplyVram);
                         }
                         if caps.pad_mode {
-                            add(choice("Controller mode", format!("{:?}", self.pad.unwrap_or(PadMode::Auto))).icon(Icon::Gamepad), Key::Pad);
+                            add(Row::new("Switch controls to gamepad mode", Value::Chevron).icon(Icon::Gamepad), Key::Pad(PadMode::Gamepad));
+                            add(Row::new("Switch controls to desktop mode", Value::Chevron).detail("Sticks and buttons act as mouse and keyboard").icon(Icon::Desktop), Key::Pad(PadMode::Desktop));
                         }
                     }
                     if !ctx.status.refresh_options.is_empty() {
@@ -435,10 +436,8 @@ impl Settings {
                     "A larger size leaves less memory for Windows and games.".into(), "Takes effect after you restart the device.".into()],
                     "Change", AppCmd::Hardware(Change::Vram(v)))));
             },
-            Key::Pad => if let Some(m) = cycle(&[PadMode::Auto, PadMode::Gamepad, PadMode::Desktop], Some(self.pad.unwrap_or(PadMode::Auto)), s) {
-                self.pad = Some(m);
-                ctx.send(AppCmd::Hardware(Change::PadMode(m)));
-            },
+            Key::Pad(m) => return Nav::Push(Box::new(Confirm::new("Switch controller mode?",
+                vec!["This replaces button remaps made in Armoury Crate.".into(), "The back buttons are left alone.".into()], "Switch", AppCmd::Hardware(Change::PadMode(m))))),
             Key::Refresh => step_refresh(ctx, s),
             Key::Armoury => ctx.send(AppCmd::OpenArmouryCrate),
             Key::Part(i) => if let Some(p) = self.parts.get_mut(i) { *p = !*p },

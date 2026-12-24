@@ -140,6 +140,7 @@ pub fn preview(o: &Options) -> Vec<String> {
     if let Some(p) = &o.wallpaper {
         let name = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
         add(true, &format!("The desktop background becomes {name}."));
+        add(true, "If you use a slideshow or Spotlight now, restoring brings back a still picture.");
     }
     lines
 }
@@ -536,7 +537,7 @@ mod tests {
         assert!(preview(&none).is_empty() && plan(&none).is_empty());
         apply_to(&mut stock(), &snapshot_path(dir.path()), &plan(&none)).unwrap();
         assert!(!is_applied(dir.path()));
-        assert_eq!(preview(&all()).len(), 8);
+        assert_eq!(preview(&all()).len(), 9);
     }
 
     #[test]
