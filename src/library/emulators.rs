@@ -100,7 +100,7 @@ pub fn install(o: &Offer, emulators: &Path, exe: Option<&Path>, say: &dyn Fn(Str
 
 fn fetch(key: &str, dir: &Path) -> Result<PathBuf> {
     if key == "retroarch" {
-        let tag = update::latest("libretro/RetroArch")?.context("RetroArch has no release")?.tag_name;
+        let tag = update::latest("libretro/RetroArch")?.context("RetroArch has no release")?;
         let version = tag.trim_start_matches('v');
         ensure!(!version.is_empty() && version.chars().all(|c| c.is_ascii_digit() || c == '.'), "RetroArch's release has an unknown version");
         let to = dir.join("RetroArch.7z");
@@ -108,12 +108,11 @@ fn fetch(key: &str, dir: &Path) -> Result<PathBuf> {
         return Ok(to);
     }
     let (_, repo, start, end, _) = RELEASES.iter().find(|r| r.0 == key).context("no known download")?;
-    let release = update::latest(repo)?.with_context(|| format!("{repo} has no release"))?;
-    let a = release.assets.iter().find(|a| a.name.starts_with(start) && a.name.ends_with(end)).with_context(|| format!("{repo} has no Windows download in its newest release"))?;
-    ensure!(a.browser_download_url.starts_with(&format!("https://github.com/{repo}/")) && !a.name.contains(['/', '\\']), "{repo} has an unexpected download");
+    let tag = update::latest(repo)?.with_context(|| format!("{repo} has no release"))?;
+    let a = update::assets(repo, &tag)?.into_iter().find(|a| a.name.starts_with(start) && a.name.ends_with(end)).with_context(|| format!("{repo} has no Windows download in its newest release"))?;
+    ensure!(!a.name.contains('\\'), "{repo} has an unexpected download");
     let to = dir.join(&a.name);
-    update::download(&a.browser_download_url, &to, a.sha256().as_deref(), MAX_SIZE)?;
-    ensure!(std::fs::metadata(&to)?.len() == a.size, "The download is incomplete");
+    update::download(&a.url, &to, a.sha256.as_deref(), MAX_SIZE)?;
     Ok(to)
 }
 

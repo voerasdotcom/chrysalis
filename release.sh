@@ -15,4 +15,6 @@ exe=target/x86_64-pc-windows-gnu/release/chrysalis.exe
 ! grep -qaF "$HOME" "$exe" || { echo "The exe contains your home folder path"; exit 1; }
 mkdir -p dist
 cp "$exe" dist/ChrysalisSetup.exe
-gh release create "v$version" dist/ChrysalisSetup.exe --target "$(git rev-parse HEAD)" --title "Chrysalis $version" --generate-notes
+# The updater refuses a release without this file.
+(cd dist && sha256sum ChrysalisSetup.exe > ChrysalisSetup.exe.sha256)
+gh release create "v$version" dist/ChrysalisSetup.exe dist/ChrysalisSetup.exe.sha256 --target "$(git rev-parse HEAD)" --title "Chrysalis $version" --generate-notes

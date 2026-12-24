@@ -11,7 +11,7 @@ Download `ChrysalisSetup.exe` from the latest release and run it. It installs fo
 It is the app itself under another name, and **Installed apps** in Windows removes it again.
 It is not code-signed, so Windows SmartScreen may show a warning first: choose **More info**, then **Run anyway**.
 
-Chrysalis looks for new releases in the background, checks the download against GitHub's published SHA-256, and installs it when you close Chrysalis.
+Chrysalis looks for new releases in the background, checks the download against the SHA-256 published with the release, and installs it when you close Chrysalis.
 **Settings > System & Advanced** has the switch, a manual check and **Install now**.
 
 To release a version: change `version` in `Cargo.toml`, commit, push, and run `./release.sh`. It tests, builds and uploads the installer.
