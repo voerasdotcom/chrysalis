@@ -44,6 +44,9 @@ pub enum Ev {
     Toast(String, bool),
     Session(GameId, sys::launch::Event),
     Minimize, Quit,
+    /// Time to look for an update, if the user wants that.
+    UpdateDue,
+    UpdateReady(crate::update::Update),
 }
 
 #[derive(Clone)]
@@ -148,11 +151,23 @@ struct App {
     awake: Arc<AtomicBool>, want_hw: Arc<AtomicBool>, cancel: Arc<AtomicBool>,
     pads: sys::pad::Repeater, start: Instant, last: Instant, last_input: f64, minute: i64,
     toasts: Vec<Toast>, back: Backdrop, focused: bool, dirty: bool, busy: bool, touch: Option<(f64, f64)>, mouse: (f64, f64), autostart: bool, failures: u32, fatal: Option<anyhow::Error>,
+    /// Installed on exit.
+    update: Option<crate::update::Update>, relaunch: bool,
 }
 
 impl App {
     fn now(&self) -> f64 { self.start.elapsed().as_secs_f64() }
     fn zooms(&self) -> usize { self.ctx.cfg.densities.len() }
+    /// On its own thread: a slow download must not hold up scans.
+    fn check_update(&self, asked: bool) {
+        let (out, dir) = (self.out.clone(), self.paths.dir.clone());
+        std::thread::spawn(move || match crate::update::check(&dir) {
+            Ok(Some(u)) => out.send(Ev::UpdateReady(u)),
+            Ok(None) => if asked { out.send(Ev::Toast("Chrysalis is up to date".into(), false)) },
+            Err(e) => { log::warn!("update: {e:#}"); if asked { out.send(Ev::Toast(format!("No update: {e}"), true)) } }
+        });
+    }
+
     fn toast(&mut self, text: String, error: bool) {
         if error { self.audio.play(Sfx::Error) }
         self.toasts.retain(|t| t.text != text);
@@ -303,6 +318,8 @@ impl App {
                     out.send(Ev::Riced(sys::rice::is_applied(&dir)));
                     look_for_bloat(out, &dir);
                 }) }
+                AppCmd::CheckUpdate => { self.toast("Checking for updates".into(), false); self.check_update(true) }
+                AppCmd::InstallUpdate => if self.ctx.playing.is_some() { self.toast("Close your game first".into(), true) } else { self.relaunch = true; self.out.send(Ev::Quit) },
                 AppCmd::Rescan => self.rescan(),
                 AppCmd::Scrape { games, force } => {
                     let (cfg, dir, cancel, z) = (self.ctx.cfg.clone(), self.paths.dir.clone(), self.cancel.clone(), self.zooms());
@@ -578,6 +595,12 @@ impl ApplicationHandler<Ev> for App {
             }
             Ev::Minimize => { if let Some(w) = &self.window { w.set_minimized(true) } self.set_awake(false) }
             Ev::Quit => el.exit(),
+            Ev::UpdateDue => if self.ctx.cfg.auto_update && self.update.is_none() && self.ctx.playing.is_none() { self.check_update(false) },
+            Ev::UpdateReady(u) => {
+                self.toast(format!("Chrysalis {} is ready. It installs when you close Chrysalis", u.version), false);
+                self.ctx.update = Some(u.version.clone());
+                self.update = Some(u);
+            }
         }
     }
 
@@ -646,6 +669,8 @@ impl ApplicationHandler<Ev> for App {
         let (tx, rx) = channel();
         self.db.run(move |_, _| { let _ = tx.send(()); });
         let _ = rx.recv_timeout(Duration::from_secs(2));
+        // Off means off, even for an update that is already here, unless the user just asked for it.
+        if let Some(u) = self.update.take_if(|_| self.relaunch || self.ctx.cfg.auto_update) && let Err(e) = crate::update::install(&u, self.relaunch) { log::error!("update: {e:#}") }
     }
 }
 
@@ -678,8 +703,14 @@ pub fn run() -> Result<()> {
         db: lane("db")?, heavy: lane("library")?, os: lane("system")?, status: tx, awake, want_hw, cancel: Arc::default(),
         pads: Default::default(), start, last: Instant::now(), last_input: 0., minute: 0, toasts: vec![],
         back: Backdrop { from: None, to: None, t: 1., want: None, since: 0. }, focused: false, dirty: true, busy: false, touch: None, mouse: (0., 0.),
-        autostart: std::env::args().any(|a| a == "--autostart"), failures: 0, fatal: None, paths,
+        autostart: std::env::args().any(|a| a == "--autostart"), failures: 0, fatal: None, paths, update: None, relaunch: false,
     };
+    app.ctx.updater = crate::update::available();
+    if app.ctx.updater {
+        let out = out.clone();
+        // After the first scan has settled, then a few times a day.
+        std::thread::spawn(move || { std::thread::sleep(Duration::from_secs(20)); loop { out.send(Ev::UpdateDue); std::thread::sleep(Duration::from_secs(6 * 3600)) } });
+    }
     app.load_theme();
     { let dir = app.paths.dir.clone(); app.os.run(move |_, out| { out.send(Ev::Secrets(present(&dir))); out.send(Ev::Riced(sys::rice::is_applied(&dir))) }) }
     if cfg.setup_done { app.rescan() } else {

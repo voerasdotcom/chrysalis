@@ -14,6 +14,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 log = { version = "0.4", features = ["std"] }
 pollster = "1"
 regex = "1"
+ring = "0.17"
 rodio = { version = "0.23", default-features = false, features = ["playback", "vorbis", "mp3", "wav", "flac", "mp4"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

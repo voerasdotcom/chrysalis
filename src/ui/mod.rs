@@ -51,6 +51,7 @@ pub enum AppCmd {
     OpenArmouryCrate,
     RiceApply(sys::rice::Options), RiceRestore,
     /// Look for apps and taskbar buttons to clean up; the answer arrives as `Ctx::optimize`.
+    CheckUpdate, InstallUpdate,
     OptimizeScan, Optimize(sys::optimize::Choice),
     Rescan,
     Scrape { games: Vec<GameId>, force: bool },
@@ -104,6 +105,10 @@ pub struct Ctx {
     pub busy: Option<(String, Option<f32>)>,
     /// Last picker result, tagged with the id passed to PickFolder / PickFile. Take it when consumed.
     pub picked: Option<(&'static str, PathBuf)>,
+    /// This copy can update itself.
+    pub updater: bool,
+    /// Version that is downloaded and ready.
+    pub update: Option<String>,
     pub optimize: Option<sys::optimize::Found>,
     pub downloads: Option<crate::library::downloads::Plan>,
     pub import_plan: Option<crate::library::import::Plan>,
@@ -125,7 +130,7 @@ pub enum GridReq { Add(ItemRef), Edit, Select, Focus(GameId) }
 impl Ctx {
     pub fn new(cfg: Config, theme: Theme) -> Self {
         Self { cfg, theme, themes: vec!["default".into()], games: vec![], folders: vec![], sessions: vec![], layouts: vec![], roots: vec![], platforms: vec![], shots: vec![],
-            status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], busy: None, picked: None, import_plan: None, downloads: None, optimize: None, t: 0., dt: 0., cmds: vec![],
+            status: Default::default(), hw: Default::default(), riced: false, secrets: vec![], busy: None, picked: None, import_plan: None, downloads: None, updater: false, update: None, optimize: None, t: 0., dt: 0., cmds: vec![],
             rev: 1, grid_req: None, playing: None }
     }
     pub fn send(&mut self, c: AppCmd) { self.cmds.push(c) }

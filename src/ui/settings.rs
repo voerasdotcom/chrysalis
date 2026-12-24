@@ -77,7 +77,7 @@ enum Key {
     RootMode, RootPlatform, RootIgnore, RootRemove, Pattern(usize), AddPattern, Emulator(String), Player(String),
     Secret(&'static str, &'static str),
     Profile, Watt(usize), ApplyWatts, CpuBoost, FanPage, FanPoint(usize, bool), ApplyFan, LedMode, LedColor, LedBright, LedSync,
-    Vram, ApplyVram, Pad(PadMode), Refresh, Armoury, Part(usize), Rice, Restore, Tracking, Startup, Clock24,
+    Vram, ApplyVram, Pad(PadMode), Refresh, Armoury, Part(usize), Rice, Restore, Tracking, Startup, Clock24, AutoUpdate, CheckUpdate, InstallUpdate,
 }
 
 enum Edit { Pattern(Option<PathBuf>, Option<usize>), Platform(PathBuf), Secret(&'static str) }
@@ -290,6 +290,13 @@ impl Settings {
                     add(toggle("Game Session Tracking", c.playtime_tracking).icon(Icon::Clock), Key::Tracking);
                     add(toggle("Start with Windows", c.start_with_windows).icon(Icon::Power), Key::Startup);
                     add(toggle("24-hour clock", c.clock_24h), Key::Clock24);
+                    let version = format!("This is version {}", env!("CARGO_PKG_VERSION"));
+                    add(toggle("Automatic updates", c.auto_update).icon(Icon::Refresh).enabled(ctx.updater)
+                        .detail(if ctx.updater { "Downloads in the background and installs when Chrysalis closes" } else { "Only for copies installed with ChrysalisSetup.exe" }), Key::AutoUpdate);
+                    match &ctx.update {
+                        Some(v) => add(Row::new(format!("Install Chrysalis {v} now"), Value::Chevron).detail(version + ". Chrysalis closes and starts again").icon(Icon::Download), Key::InstallUpdate),
+                        None => add(Row::new("Check for updates", Value::None).detail(version).icon(Icon::Download).enabled(ctx.updater), Key::CheckUpdate),
+                    }
                     add(Row::new("About", Value::Text(concat!("Chrysalis ", env!("CARGO_PKG_VERSION")).into())).detail("An independent game frontend").icon(Icon::Info), Key::Info);
                 }
             },
@@ -454,6 +461,9 @@ impl Settings {
                 "Restore", AppCmd::RiceRestore))),
             Key::Tracking => ctx.config(|c| c.playtime_tracking = !c.playtime_tracking),
             Key::Startup => ctx.config(|c| c.start_with_windows = !c.start_with_windows),
+            Key::AutoUpdate => ctx.config(|c| c.auto_update = !c.auto_update),
+            Key::CheckUpdate => ctx.send(AppCmd::CheckUpdate),
+            Key::InstallUpdate => ctx.send(AppCmd::InstallUpdate),
             Key::Clock24 => ctx.config(|c| c.clock_24h = !c.clock_24h),
         }
         Nav::Stay

@@ -406,6 +406,7 @@ dependencies = [
  "log",
  "pollster",
  "regex",
+ "ring",
  "rodio",
  "rusqlite",
  "serde",

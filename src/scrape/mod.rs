@@ -12,6 +12,7 @@ use std::{
 };
 
 mod http;
+pub(crate) use http::agent;
 mod igdb;
 mod matching;
 mod screenscraper;

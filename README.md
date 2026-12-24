@@ -41,11 +41,27 @@ Games appear without any key. Artwork needs at least one, in **Settings > Integr
 Keys are encrypted for your Windows account and are never written to the settings file or the log.
 HowLongToBeat does not allow automated access, so time to beat comes from IGDB.
 
+## Install and update
+
+Download `ChrysalisSetup.exe` from the latest release and run it. It installs for your user only and needs no administrator rights.
+The installer is not code-signed, so Windows SmartScreen may show a warning first: choose **More info**, then **Run anyway**.
+
+Chrysalis looks for new releases in the background, checks the download against GitHub's published SHA-256, and installs it when you close Chrysalis.
+**Settings > System & Advanced** has the switch, a manual check and **Install now**.
+
+To release a version: change `version` in `Cargo.toml`, commit, and push a tag such as `v0.2.0`. GitHub Actions tests, builds and publishes it.
+
 ## Importing ROMs
 
 **Menu > Import ROMs** takes one file or a whole folder. Chrysalis reads each file to find its system, shows the list, and moves the
 games into `<ROM folder>/<system>` once you press Import. Turn on **Keep the originals** to copy instead. It never replaces a file.
-Files it can't identify, such as `.7z` archives and arcade zips, wait for you to choose a system. A system's first game also gets a folder on Home.
+Files it can't identify, such as arcade zips, wait for you to choose a system. A system's first game also gets a folder on Home.
+
+## Sort Downloads
+
+**Settings > Library & Data > Sort Downloads** looks through your Downloads folder for emulators, PC ports and ROMs, shows where each would go,
+and moves what you leave switched on. Turn on **Choose the folders myself** to set the folders. Installers and other files stay where they are.
+**Remove leftover ROM archives** sends a zip, rar or 7z to the Recycle Bin only if every game file in it exists byte for byte in your ROM folder.
 
 ## Optimize Handheld
 

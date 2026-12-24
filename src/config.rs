@@ -58,6 +58,7 @@ pub struct Config {
     pub picnic_dirs: Vec<PathBuf>,
     pub led_theme_sync: bool,
     pub start_with_windows: bool,
+    pub auto_update: bool,
 }
 
 impl Default for Config {
@@ -77,7 +78,7 @@ impl Default for Config {
                 .map(String::from).to_vec(),
             emulators: Default::default(), players: Default::default(),
             scraper_order: ["steamgriddb", "screenscraper", "igdb", "howlongtobeat"].map(String::from).to_vec(),
-            scraper_art: vec![Grid, Hero, Logo, Icon], picnic_dirs: vec![], led_theme_sync: false, start_with_windows: false,
+            scraper_art: vec![Grid, Hero, Logo, Icon], picnic_dirs: vec![], led_theme_sync: false, start_with_windows: false, auto_update: true,
         }
     }
 }
