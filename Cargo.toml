@@ -9,6 +9,7 @@ anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 glyphon = "0.12"
+ttf-parser = "0.25"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "ico"] }
 log = { version = "0.4", features = ["std"] }
 pollster = "1"

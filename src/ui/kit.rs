@@ -13,7 +13,12 @@ fn soft_shadow(ctx: &Ctx) -> Option<Shadow> { Some(Shadow { blur: 24., dy: 6., c
 pub fn panel(dl: &mut DrawList, ctx: &Ctx, r: Rect, radius: f32) {
     let shadow = soft_shadow(ctx);
     match ctx.cfg.material {
-        Material::Glass => dl.push(Cmd::Glass { r, radius, fill: ctx.theme.card, glass: ctx.cfg.glass(), shadow }),
+        Material::Glass => {
+            let mut glass = ctx.cfg.glass();
+            // Dark text needs a lighter panel than white text needs a dark one.
+            if !ctx.theme.dark { glass.tint = 1. - (1. - glass.tint) * 0.45 }
+            dl.push(Cmd::Glass { r, radius, fill: ctx.theme.card, glass, shadow })
+        }
         Material::Solid => dl.push(Cmd::Rect { r, radius, fill: ctx.theme.card, border: 0., border_fill: Color::CLEAR.into(), shadow }),
     }
 }
@@ -27,10 +32,10 @@ pub fn ring(dl: &mut DrawList, ctx: &Ctx, r: Rect, radius: f32, a: f32) {
 
 /// Coloured capsule with icon and label. Returns its width.
 pub fn pill(dl: &mut DrawList, x: f32, y: f32, icon: Icon, label: &str, fill: Fill) -> f32 {
-    let w = 72. + label.chars().count() as f32 * 13.5;
+    let w = 72. + text_w(label, SMALL);
     dl.rect(Rect::new(x, y, w, 52.), 26., fill);
     dl.icon(Rect::new(x + 14., y + 12., 28., 28.), icon, Color::WHITE);
-    dl.text(Rect::new(x + 50., y, w - 60., 52.), label, SMALL, Weight::SemiBold, Color::WHITE, Align::Left);
+    dl.text(Rect::new(x + 50., y, w - 50., 52.), label, SMALL, Weight::SemiBold, Color::WHITE, Align::Left);
     w
 }
 
@@ -196,8 +201,19 @@ impl Screen for Confirm {
     fn overlay(&self) -> bool { true }
 }
 
-/// Rough width of one line of Poppins, for sizing panels around text.
-pub fn text_w(s: &str, size: f32) -> f32 { s.chars().count() as f32 * size * 0.6 }
+/// Width of one line of Poppins, for sizing panels around text. Kerning and fallback fonts are ignored.
+pub fn text_w(s: &str, size: f32) -> f32 {
+    static FACE: std::sync::LazyLock<ttf_parser::Face<'static>> =
+        std::sync::LazyLock::new(|| ttf_parser::Face::parse(include_bytes!("../../assets/fonts/Poppins-Bold.ttf"), 0).expect("bundled font"));
+    let em = FACE.units_per_em() as f32;
+    s.chars().map(|c| FACE.glyph_index(c).and_then(|g| FACE.glyph_hor_advance(g)).map_or(1., |a| a as f32 / em)).sum::<f32>() * size
+}
+
+/// Largest size up to `size` at which `s` fits in `w`, but never below `min`.
+pub fn fit_size(s: &str, size: f32, w: f32, min: f32) -> f32 { (size * w / text_w(s, size).max(1.)).clamp(min.min(size), size) }
+
+/// Text drawn straight on the backdrop: white over a picture, the theme's text colour over its plain background.
+pub fn on_backdrop(ctx: &Ctx, picture: bool) -> Color { if picture || ctx.cfg.wallpaper.is_some() { Color::WHITE } else { ctx.theme.text } }
 
 #[cfg(test)]
 pub(crate) mod sample {

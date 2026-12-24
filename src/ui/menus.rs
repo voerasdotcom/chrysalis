@@ -215,7 +215,11 @@ impl Screen for Prompt {
 /// Instant search. Left/right bumpers walk the results while the keyboard keeps the D-pad.
 pub struct Search { kb: Keyboard, sel: usize }
 impl Search {
-    pub fn new() -> Self { Self { kb: Keyboard::new("Search", "", false), sel: 0 } }
+    pub fn new() -> Self {
+        let mut kb = Keyboard::new("Search", "", false);
+        kb.dy = 48.;
+        Self { kb, sel: 0 }
+    }
     fn results<'a>(&self, ctx: &'a Ctx) -> Vec<&'a Game> { search(&ctx.games, &self.kb.text, 7) }
 }
 impl Default for Search { fn default() -> Self { Self::new() } }
@@ -251,7 +255,7 @@ impl Screen for Search {
     }
     fn draw(&mut self, dl: &mut DrawList, ctx: &Ctx) -> bool {
         dl.rect(SCREEN, 0., Color::BLACK.alpha(0.55));
-        let r = Rect::new(60., 40., W - 120., 330.);
+        let r = Rect::new(60., 16., W - 120., 228.);
         panel(dl, ctx, r, 36.);
         let found = self.results(ctx);
         if found.is_empty() {
@@ -259,10 +263,10 @@ impl Screen for Search {
             dl.text(r, t, 30., Weight::SemiBold, ctx.theme.text2, Align::Center);
         }
         for (i, g) in found.iter().enumerate() {
-            let c = Rect::new(r.x + 34. + i as f32 * 250., r.y + 30., 220., 220.);
-            if i == self.sel { ring(dl, ctx, c, 34., 1.) }
-            home::game_tile(dl, ctx, g, c, 34., 0.);
-            dl.text(Rect::new(c.x - 8., c.y + 232., c.w + 16., 36.), g.title.as_str(), 20., Weight::SemiBold, ctx.theme.text, Align::Center);
+            let c = Rect::new(r.x + 80. + i as f32 * 250., r.y + 20., 150., 150.);
+            if i == self.sel { ring(dl, ctx, c, 26., 1.) }
+            home::game_tile(dl, ctx, g, c, 26., 0.);
+            dl.text(Rect::new(c.x - 42., c.y + 162., c.w + 84., 36.), g.title.as_str(), 20., Weight::SemiBold, ctx.theme.text, Align::Center);
         }
         self.kb.draw(dl, ctx);
         false

@@ -38,7 +38,7 @@ pub fn status_bar(dl: &mut DrawList, ctx: &Ctx, alpha: f32) {
     items.push((None, text, clock_text(chrono::Local::now().time(), ctx.cfg.clock_24h)));
 
     let width = |i: &(Option<Icon>, Color, String)| {
-        i.0.map_or(0., |_| 36.) + if i.2.is_empty() { 0. } else { text_w(&i.2, BODY) + 8. }
+        i.0.map_or(0., |_| if i.2.is_empty() { 36. } else { 44. }) + if i.2.is_empty() { 0. } else { text_w(&i.2, BODY) + 8. }
     };
     let w: f32 = 20. + 72. + items.iter().map(|i| width(i) + 18.).sum::<f32>() + 6.;
     let r = Rect::new(W - 20. - w, 20. - (1. - alpha) * 100., w, 72.);

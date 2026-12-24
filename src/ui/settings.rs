@@ -3,7 +3,7 @@ use super::{chrome::{cycle, step_refresh}, keyboard::{KeyEvent, Keyboard}, kit::
 use crate::{config::{Material, RowStyle, ThemeMode}, gfx::{draw::*, icons::Icon}, sys::{hardware::*, rice}};
 
 const CATS: [(&str, Icon); 6] = [("Personalization", Icon::Palette), ("Library & Data", Icon::Folder), ("Integrations", Icon::Lock),
-    ("Handheld Hardware", Icon::Handheld), ("Desktop", Icon::Desktop), ("System & Advance", Icon::Settings)];
+    ("Handheld Hardware", Icon::Handheld), ("Desktop", Icon::Desktop), ("System & Advanced", Icon::Settings)];
 const HARDWARE: usize = 3;
 
 const ACCENTS: [(&str, &str, &str); 5] = [("Mint", "#72DA8A", "#00CFB9"), ("Blue", "#7CC0FF", "#3D7BF0"), ("Violet", "#B49CFB", "#6A5BE8"),

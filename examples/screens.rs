@@ -118,9 +118,9 @@ fn main() {
     st.shot("menu", &mut c, &mut [home(), m], &[]);
     st.shot("quick", &mut c, &mut [home(), Box::new(chrome::QuickSettings::default())], &mv(Dir::Down, 1));
     st.shot("search", &mut c, &mut [home(), Box::new(menus::Search::new())], &[Action::Char('o'), Action::Char('n')]);
-    for i in 0..6 { st.shot(&format!("settings_{i}"), &mut c, &mut [Box::new(settings::Settings::default())], &vec![Action::Rb; i]) }
+    for i in 0..6 { st.shot(&format!("settings_{i}"), &mut c, &mut [Box::new(settings::Settings::default())], &(0..i).flat_map(|_| [vec![Action::Move(Dir::Down, true); 12], vec![Action::A]].concat()).collect::<Vec<_>>()) }
     st.shot("pod_log", &mut l, &mut [Box::new(pods::LogPod::default())], &[]);
     st.shot("pod_log_rank", &mut c, &mut [Box::new(pods::LogPod::default())], &[Action::Rb]);
     st.shot("pod_picnic", &mut c, &mut [Box::new(pods::PicnicPod::default())], &[]);
-    for i in 0..8 { st.shot(&format!("wizard_{i}"), &mut c, &mut [Box::new(wizard::Wizard::default())], &vec![Action::Rb; i]) }
+    for i in 0..8 { st.shot(&format!("wizard_{i}"), &mut c, &mut [Box::new(wizard::Wizard::default())], &(0..i).flat_map(|_| [vec![Action::Move(Dir::Down, true); 12], vec![Action::A]].concat()).collect::<Vec<_>>()) }
 }

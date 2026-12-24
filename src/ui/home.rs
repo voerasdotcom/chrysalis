@@ -214,6 +214,7 @@ impl Home {
 
     fn draw_hero(&self, dl: &mut DrawList, ctx: &Ctx, area: Rect) {
         let a = self.hero;
+        let ink = on_backdrop(ctx, self.backdrop(ctx).is_some());
         let shift = (1. - a) * 24.;
         let Some(g) = self.focus_game(ctx) else {
             let (title, sub) = match self.focus() {
@@ -223,8 +224,8 @@ impl Home {
                 Some(ItemRef::Pod(Pod::Settings)) => ("Settings".into(), String::new()),
                 _ => return,
             };
-            dl.text(Rect::new(area.x + 24. - shift, area.y + area.h - 190., 1100., 90.), title, 64., Weight::Bold, Color::WHITE.alpha(a), Align::Left);
-            dl.text(Rect::new(area.x + 24. - shift, area.y + area.h - 108., 1100., 44.), sub, 28., Weight::Medium, Color::WHITE.alpha(0.8 * a), Align::Left);
+            dl.text(Rect::new(area.x + 24. - shift, area.y + area.h - 190., 1100., 90.), title, 64., Weight::Bold, ink.alpha(a), Align::Left);
+            dl.text(Rect::new(area.x + 24. - shift, area.y + area.h - 108., 1100., 44.), sub, 28., Weight::Medium, ink.alpha(0.8 * a), Align::Left);
             return;
         };
         let top = area.y + 100.;
@@ -233,7 +234,7 @@ impl Home {
             dl.push(Cmd::Image { r: logo, radius: 0., path: Arc::new(l.clone()), fit: Fit::Contain, alpha: a, yaw: 0. });
         } else {
             dl.push(Cmd::Text { r: Rect::new(logo.x, logo.y + logo.h - 170., 1000., 160.), text: g.title.as_str().into(), size: 60., weight: Weight::Bold,
-                color: Color::WHITE.alpha(a), align: Align::Left, lines: 2 });
+                color: ink.alpha(a), align: Align::Left, lines: 2 });
         }
         let (mut x, y) = (area.x + 24., area.y + area.h - 74.);
         let fade = |f: Fill| Fill(f.0.alpha(a), f.1.alpha(a));
@@ -308,8 +309,12 @@ pub fn game_tile(dl: &mut DrawList, ctx: &Ctx, g: &Game, r: Rect, radius: f32, y
         let h = g.title.bytes().fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
         frame(dl, ctx, r, radius, folder_fill(names[h % names.len()]));
         if art.is_none() {
-            let size = (r.w * 0.13).clamp(20., 40.);
-            dl.push(Cmd::Text { r: r.inset(b + r.w * 0.07), text: g.title.as_str().into(), size, weight: Weight::Bold, color: Color::WHITE, align: Align::Center, lines: ((r.h * 0.8 / (size * 1.3)) as u32).max(2) });
+            let text = r.inset(b + r.w * 0.05);
+            let longest = g.title.split_whitespace().max_by_key(|w| w.chars().count()).unwrap_or_default();
+            let size = fit_size(longest, (r.w * 0.13).clamp(20., 40.), text.w * 0.96, 12.);
+            // Text with several lines starts at the top, so a title that fits on one line is centred as one.
+            let lines = if text_w(&g.title, size) <= text.w { 1 } else { ((text.h / (size * 1.3)) as u32).max(2) };
+            dl.push(Cmd::Text { r: text, text: g.title.as_str().into(), size, weight: Weight::Bold, color: Color::WHITE, align: Align::Center, lines });
         }
     }
     if let Some(a) = art {
@@ -345,7 +350,7 @@ fn folder_tile(dl: &mut DrawList, ctx: &Ctx, f: &Folder, games: &[GameId], r: Re
         dl.icon(Rect::new(r.x + r.w / 2. - s * 0.24, r.y + r.h * 0.56 - s * 0.24, s * 0.48, s * 0.48), icon, Color::WHITE);
     } else {
         dl.icon(Rect::new(r.x + r.w / 2. - s * 0.2, r.y + r.h * 0.44 - s * 0.2, s * 0.4, s * 0.4), icon, Color::WHITE);
-        dl.text(Rect::new(r.x + 10., r.y + r.h * 0.70, r.w - 20., 30.), f.name.as_str(), 22., Weight::Bold, Color::WHITE, Align::Center);
+        dl.text(Rect::new(r.x + 10., r.y + r.h * 0.70, r.w - 20., 30.), f.name.as_str(), fit_size(&f.name, 22., r.w - 24., 17.), Weight::Bold, Color::WHITE, Align::Center);
         dl.text(Rect::new(r.x + 10., r.y + r.h * 0.70 + 28., r.w - 20., 26.), games.len().to_string(), 20., Weight::SemiBold, Color::WHITE.alpha(0.8), Align::Center);
     }
 }
@@ -514,15 +519,16 @@ impl Screen for Home {
         let pages = self.cells.iter().map(|p| p.page).max().unwrap_or(0) + 1;
         if ctx.cfg.page_mode && pages > 1 && !self.single(ctx) {
             let page = self.cells[self.cur].page;
+            let ink = on_backdrop(ctx, self.backdrop(ctx).is_some());
             if pages <= 16 {
                 let mut x = 40.;
                 for i in 0..pages {
                     let w = if i == page { 40. } else { 14. };
-                    dl.rect(Rect::new(x, H - 55., w, 14.), 7., if i == page { ctx.theme.accent } else { Color::WHITE.alpha(0.5).into() });
+                    dl.rect(Rect::new(x, H - 55., w, 14.), 7., if i == page { ctx.theme.accent } else { ink.alpha(0.5).into() });
                     x += w + 12.;
                 }
             } else {
-                dl.text(Rect::new(40., H - 70., 300., 44.), format!("{} / {pages}", page + 1), 26., Weight::SemiBold, Color::WHITE, Align::Left);
+                dl.text(Rect::new(40., H - 70., 300., 44.), format!("{} / {pages}", page + 1), 26., Weight::SemiBold, ink, Align::Left);
             }
         }
         busy

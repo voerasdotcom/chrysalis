@@ -124,7 +124,7 @@ impl Screen for Info {
         let left = Rect::new(60., 130., 560., 380.);
         match &g.art.logo {
             Some(l) => dl.image(left, 0., l, Fit::Contain),
-            None => dl.push(Cmd::Text { r: left, text: g.title.as_str().into(), size: 56., weight: Weight::Bold, color: Color::WHITE, align: Align::Center, lines: 4 }),
+            None => dl.push(Cmd::Text { r: left, text: g.title.as_str().into(), size: 56., weight: Weight::Bold, color: on_backdrop(ctx, self.backdrop(ctx).is_some()), align: Align::Center, lines: 4 }),
         }
         for (i, (label, icon)) in ACTIONS.iter().enumerate() {
             let b = Rect::new(120., 560. + i as f32 * 100., 440., 80.);
