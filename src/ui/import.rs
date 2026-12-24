@@ -10,6 +10,28 @@ const FIXED: usize = 4;
 
 fn is_rom_root(r: &WatchedRoot) -> bool { r.rule.mode == ScanMode::RomPlatform && r.rule.platform.is_none() }
 
+pub(super) fn rom_row(i: &Item, ctx: &Ctx) -> Row {
+    let system = i.system.as_ref().and_then(|s| ctx.platforms.iter().find(|p| &p.id == s));
+    let file = i.main.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    let detail = match (&i.problem, system) {
+        (Some(p), _) => p.clone(),
+        (_, None) => format!("{file}  ·  Skipped until you choose a system"),
+        (_, Some(p)) if !p.players.iter().any(|x| ctx.cfg.emulators.contains_key(&x.emulator)) => format!("{file}  ·  No emulator set up yet"),
+        _ if i.unpack => format!("{file}  ·  Unpacked, and the archive stays where it is"),
+        _ => file,
+    };
+    let name = match (&i.system, system) { (Some(_), Some(p)) => p.name.clone(), (Some(id), None) => id.clone(), _ => "Choose system".into() };
+    Row::new(i.title.as_str(), Value::Choice(name)).detail(detail).icon(Icon::Cartridge).enabled(i.problem.is_none())
+}
+
+pub(super) fn next_system(item: &mut Item, step: i32) {
+    // "Not chosen" is one of the stops, so a game can be left out.
+    let at = item.system.as_ref().and_then(|s| item.choices.iter().position(|c| c == s)).map_or(0, |p| p + 1);
+    let n = item.choices.len() + 1;
+    let next = (at + if step < 0 { n - 1 } else { 1 }) % n;
+    item.system = next.checked_sub(1).and_then(|i| item.choices.get(i).cloned());
+}
+
 impl Import {
     fn ready(&self) -> impl Iterator<Item = &Item> { self.plan.iter().flat_map(|p| &p.items).filter(|i| i.system.is_some() && i.problem.is_none()) }
 
@@ -25,19 +47,7 @@ impl Import {
             Row::new("Choose another file or folder", Value::Chevron).icon(Icon::Search)
                 .detail(if known > 0 { format!("{known} already in your library") } else { String::new() }),
         ];
-        v.extend(self.plan.iter().flat_map(|p| &p.items).map(|i| {
-            let system = i.system.as_ref().and_then(|s| ctx.platforms.iter().find(|p| &p.id == s));
-            let file = i.main.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-            let detail = match (&i.problem, system) {
-                (Some(p), _) => p.clone(),
-                (_, None) => format!("{file}  ·  Skipped until you choose a system"),
-                (_, Some(p)) if !p.players.iter().any(|x| ctx.cfg.emulators.contains_key(&x.emulator)) => format!("{file}  ·  No emulator set up yet"),
-                _ if i.unpack => format!("{file}  ·  Unpacked, and the zip stays where it is"),
-                _ => file,
-            };
-            let name = match (&i.system, system) { (Some(_), Some(p)) => p.name.clone(), (Some(id), None) => id.clone(), _ => "Choose system".into() };
-            Row::new(i.title.as_str(), Value::Choice(name)).detail(detail).icon(Icon::Cartridge).enabled(i.problem.is_none())
-        }));
+        v.extend(self.plan.iter().flat_map(|p| &p.items).map(|i| rom_row(i, ctx)));
         v
     }
 }
@@ -75,11 +85,7 @@ impl Screen for Import {
             2 => self.keep = !self.keep,
             3 if step == 0 => ctx.send(AppCmd::PickFile("import")),
             _ => if let Some(item) = i.checked_sub(FIXED).and_then(|i| self.plan.as_mut()?.items.get_mut(i)).filter(|i| i.problem.is_none()) {
-                // "Not chosen" is one of the stops, so a game can be left out.
-                let at = item.system.as_ref().and_then(|s| item.choices.iter().position(|c| c == s)).map_or(0, |p| p + 1);
-                let n = item.choices.len() + 1;
-                let next = (at + if step < 0 { n - 1 } else { 1 }) % n;
-                item.system = next.checked_sub(1).and_then(|i| item.choices.get(i).cloned());
+                next_system(item, step);
             },
         }
         Nav::Stay

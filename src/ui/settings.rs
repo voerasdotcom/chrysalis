@@ -73,7 +73,7 @@ enum Page { #[default] Top, Root(PathBuf), /// None = the noise list, else that 
 enum Key {
     Info, Theme, Mode, Accent, ImportTheme, Wallpaper, ClearWallpaper, Rows, Cols, PageMode, Style, Labels, Split,
     Material, Blur, Refraction, Tint, Highlight, Rim, GlassTiles, SfxVol, MusicVol, CornerHints, Backdrop,
-    Store(usize), Root(PathBuf), AddRoot, Noise, Emulators, Players, Rescan, ScrapeMissing, ScrapeAll, ShowHidden,
+    Store(usize), Root(PathBuf), Downloads, AddRoot, Noise, Emulators, Players, Rescan, ScrapeMissing, ScrapeAll, ShowHidden,
     RootMode, RootPlatform, RootIgnore, RootRemove, Pattern(usize), AddPattern, Emulator(String), Player(String),
     Secret(&'static str, &'static str),
     Profile, Watt(usize), ApplyWatts, CpuBoost, FanPage, FanPoint(usize, bool), ApplyFan, LedMode, LedColor, LedBright, LedSync,
@@ -218,6 +218,7 @@ impl Settings {
                         add(open(r.path.display().to_string()).detail(format!("Watched Folders  ·  {}", mode_name(r.rule.mode))).icon(Icon::Folder), Key::Root(r.path.clone()));
                     }
                     add(Row::new("Add watched folder", Value::None).detail("Watched Folders").icon(Icon::Plus), Key::AddRoot);
+                    add(open("Sort Downloads").detail("Moves emulators, PC ports and ROMs to where Chrysalis finds them").icon(Icon::Download), Key::Downloads);
                     add(open("Noise list").detail("Files that are never games"), Key::Noise);
                     add(open("Emulators and paths").icon(Icon::Cartridge), Key::Emulators);
                     add(open("Platforms' preferred player"), Key::Players);
@@ -352,6 +353,7 @@ impl Settings {
             Key::Backdrop => ctx.config(|c| c.backdrop_follows_focus = !c.backdrop_follows_focus),
             Key::Store(i) => ctx.config(|c| if let Some(v) = [&mut c.scan_steam, &mut c.scan_xbox, &mut c.scan_epic, &mut c.scan_gog].into_iter().nth(i) { *v = !*v }),
             Key::Root(p) => self.enter(Page::Root(p)),
+            Key::Downloads => return Nav::Push(Box::new(downloads::Downloads::default())),
             Key::AddRoot => ctx.send(AppCmd::PickFolder("watched")),
             Key::Noise => self.enter(Page::Patterns(None)),
             Key::Emulators => self.enter(Page::Emulators),
@@ -691,9 +693,9 @@ mod tests {
         let actions = [Action::Move(Dir::Up, false), Action::Move(Dir::Down, false), Action::Move(Dir::Down, true), Action::Move(Dir::Left, false),
             Action::Move(Dir::Right, true), Action::A, Action::A, Action::A, Action::B, Action::X, Action::Y, Action::Lb, Action::Rb, Action::Lt, Action::Rt,
             Action::Start, Action::View, Action::Char('a'), Action::Char('\u{8}'), Action::Char('\r'), Action::Click(100., 300.), Action::Click(400., 700.), Action::Scroll(1.)];
-        let roots: [fn() -> Box<dyn Screen>; 7] = [|| Box::new(Settings::default()), || Box::new(Wizard::default()), || Box::new(QuickSettings::default()),
+        let roots: [fn() -> Box<dyn Screen>; 8] = [|| Box::new(Settings::default()), || Box::new(Wizard::default()), || Box::new(QuickSettings::default()),
             || Box::new(LogPod::default()), || Box::new(PicnicPod::default()),
-            || Box::new(import::Import::default()), || Box::new(optimize::Optimize::default())];
+            || Box::new(import::Import::default()), || Box::new(optimize::Optimize::default()), || Box::new(downloads::Downloads::default())];
         let mut seed = 0x2545_F491_4F6C_DD1Du64;
         let mut rng = move |n: usize| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed >> 33) as usize % n };
         for make in roots {
@@ -707,7 +709,7 @@ mod tests {
                     2 => { ctx.shots.pop(); }
                     3 => { ctx.status = Default::default(); ctx.hw = Default::default(); }
                     4 => ctx = kit::sample::ctx(),
-                    5 => ctx.picked = Some((["theme_zip", "wallpaper", "watched", "emulator", "wizard_folder", "wizard_roms", "import", "import_root"][rng(8)], "/p/q".into())),
+                    5 => ctx.picked = Some((["theme_zip", "wallpaper", "watched", "emulator", "wizard_folder", "wizard_roms", "import", "import_root", "dl_from", "dl_ports"][rng(10)], "/p/q".into())),
                     6 => ctx.cfg.noise.clear(),
                     7 => stack = vec![make()],
                     8 => ctx.optimize = Some(crate::sys::optimize::Found {
@@ -715,6 +717,8 @@ mod tests {
                         apps: (0..rng(4)).map(|i| crate::sys::optimize::Item { id: i.to_string(), label: "App".into(), keep: i > 1 }).collect(),
                         removed: (0..rng(2)).map(|_| crate::sys::optimize::Removed { label: "Gone".into(), family: "x".into() }).collect(),
                     }),
+                    10 => ctx.downloads = Some(crate::library::downloads::Plan { unknown: rng(2), leftovers: vec!["/a.zip".into(); rng(2)],
+                        programs: (0..rng(4)).map(|i| crate::library::downloads::Program { from: "/e".into(), name: "E".into(), kind: crate::library::downloads::Kind::Port, take: i > 0, note: None }).collect(), ..Default::default() }),
                     9 => ctx.import_plan = Some(crate::library::import::Plan { known: rng(2), items: (0..rng(4)).map(|i| crate::library::import::Item {
                         main: "/a.bin".into(), title: "A".into(), system: (i > 1).then(|| "psx".into()), choices: vec!["psx".into(); i], unpack: false, problem: (i == 3).then(|| "Broken".into()) }).collect() }),
                     _ => {}

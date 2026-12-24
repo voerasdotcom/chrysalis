@@ -23,6 +23,10 @@ pub fn open_uri(uri: &str) -> Result<()> {
     open(uri)
 }
 
+/// The user's Downloads folder, wherever they moved it.
+#[cfg(not(windows))]
+pub fn downloads() -> Option<std::path::PathBuf> { std::env::home_dir().map(|h| h.join("Downloads")) }
+
 #[cfg(windows)]
 pub use win::*;
 #[cfg(windows)]
@@ -145,6 +149,29 @@ mod win {
         }
     }
 
+    pub fn downloads() -> Option<PathBuf> {
+        use windows::Win32::UI::Shell::{FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+        let p = unsafe { SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None) }.ok()?;
+        let path = unsafe { p.to_string() }.ok().map(PathBuf::from);
+        unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(p.0.cast())) };
+        path
+    }
+
+    /// Windows asks first if a drive has no Recycle Bin.
+    pub fn recycle(path: &std::path::Path) -> Result<()> {
+        use windows::Win32::UI::Shell::*;
+        ensure!(path.is_absolute(), "not a full path");
+        let _com = Sta::new();
+        let from: Vec<u16> = path.to_string_lossy().encode_utf16().chain([0, 0]).collect(); // a list, so it ends twice
+        let mut op = SHFILEOPSTRUCTW {
+            wFunc: FO_DELETE, pFrom: windows::core::PCWSTR(from.as_ptr()),
+            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_NOERRORUI | FOF_SILENT).0 as u16, ..Default::default()
+        };
+        let r = unsafe { SHFileOperationW(&mut op) };
+        ensure!(r == 0 && !op.fAnyOperationsAborted.as_bool() && !path.exists(), "Windows did not move {} to the Recycle Bin", path.display());
+        Ok(())
+    }
+
     /// COM for the length of one shell call. On a thread that already uses the MTA it changes nothing.
     pub(in crate::sys) struct Sta(bool);
     impl Sta {
@@ -204,6 +231,7 @@ mod other {
     pub fn restore_focus(_hwnd: isize) -> Result<()> { unsupported() }
     /// HKCU Run entry. Never replaces the Winlogon shell.
     pub fn set_start_with_windows(_on: bool) -> Result<()> { unsupported() }
+    pub fn recycle(_path: &std::path::Path) -> Result<()> { unsupported() }
     /// Windows accent and light/dark preference: (accent RGB, is_dark).
     pub fn system_theme() -> Option<(u32, bool)> { None }
     pub(super) fn open(_uri: &str) -> Result<()> { unsupported() }

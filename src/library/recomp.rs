@@ -77,6 +77,12 @@ pub fn identify(dir: &Path) -> Option<Hit> {
     identify_depth(dir, 2)
 }
 
+/// Title of a known port, from file names alone. Only for names no other program would carry.
+pub fn title_of_exe(names: impl Iterator<Item = String>) -> Option<&'static str> {
+    let names: Vec<String> = names.map(|n| n.to_lowercase()).collect();
+    DB.ports.iter().filter(|p| !p.weak).find(|p| p.exe.iter().any(|g| names.iter().any(|n| glob_match(g, n)))).map(|p| p.title.as_str())
+}
+
 /// Art title for a canonical port title.
 pub fn art_title(title: &str) -> Option<&'static str> {
     DB.ports.iter().find(|p| p.title.eq_ignore_ascii_case(title))?.art.as_deref()

@@ -1,6 +1,6 @@
 //! ROM import: works out which system a file is for, then files it under `<ROM folder>/<system>/`.
 //! The file's own header decides. The extension only decides when a single system uses it.
-use super::{norm, platforms::Platform, read_text, watched};
+use super::{archive, downloads::ambiguous, norm, platforms::Platform, read_text, watched};
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -13,7 +13,7 @@ pub struct Item {
     pub main: PathBuf, pub title: String,
     /// Platform id. None = could not tell, so it is skipped unless the user picks one of `choices`.
     pub system: Option<String>, pub choices: Vec<String>,
-    /// A zip whose emulator cannot read zips: its contents are extracted and the zip is left alone.
+    /// An archive whose emulator cannot read it: its contents are extracted and the archive is left alone.
     pub unpack: bool,
     pub problem: Option<String>,
 }
@@ -192,14 +192,25 @@ fn candidates<'a>(platforms: &'a [Platform], file: &Path) -> Vec<&'a Platform> {
     platforms.iter().filter(|p| p.players.iter().any(|x| !x.files.is_empty()) && watched::accepts(p, file)).collect()
 }
 
-fn decide(sig: Option<&str>, c: &[&Platform]) -> Option<String> {
-    match (c.iter().find(|p| Some(p.id.as_str()) == sig), c) { (Some(p), _) => Some(p.id.clone()), (None, [only]) => Some(only.id.clone()), _ => None }
+fn decide(sig: Option<&str>, c: &[&Platform], ext: &str) -> Option<String> {
+    match (c.iter().find(|p| Some(p.id.as_str()) == sig), c) { (Some(p), _) => Some(p.id.clone()), (None, [only]) if !ambiguous(ext) => Some(only.id.clone()), _ => None }
 }
 
-/// The one system every recognisable file in the zip is for.
-fn zip_system(path: &Path, platforms: &[Platform]) -> Result<Option<String>> {
-    let mut z = zip::ZipArchive::new(std::io::BufReader::new(File::open(path)?))?;
+/// The one system every recognisable file in the archive is for.
+fn archive_system(path: &Path, platforms: &[Platform]) -> Result<Option<String>> {
     let mut systems = HashSet::new();
+    let one = |s: HashSet<String>| if s.len() == 1 { s.into_iter().next() } else { None };
+    if ext(path) != "zip" {
+        // Only the first file can be read without unpacking all of it. An unreadable archive is for the user to decide.
+        for (i, (name, _)) in archive::names(path).unwrap_or_default().iter().take(200).enumerate() {
+            let c = candidates(platforms, name);
+            if c.is_empty() { continue }
+            let start = if i == 0 { archive::start(path, 4 << 20).unwrap_or_default() } else { vec![] };
+            systems.extend(decide(signature(&mut Cursor::new(start), &ext(name)), &c, &ext(name)));
+        }
+        return Ok(one(systems));
+    }
+    let mut z = archive::open_zip(path)?;
     for i in 0..z.len().min(200) {
         let e = z.by_index(i)?;
         let name = PathBuf::from(e.name());
@@ -207,29 +218,30 @@ fn zip_system(path: &Path, platforms: &[Platform]) -> Result<Option<String>> {
         if e.is_dir() || c.is_empty() { continue }
         let mut start = vec![];
         e.take(4 << 20).read_to_end(&mut start)?;
-        systems.extend(decide(signature(&mut Cursor::new(start), &ext(&name)), &c));
+        systems.extend(decide(signature(&mut Cursor::new(start), &ext(&name)), &c, &ext(&name)));
     }
-    Ok(if systems.len() == 1 { systems.into_iter().next() } else { None })
+    Ok(one(systems))
 }
 
 fn inspect(path: &Path, platforms: &[Platform]) -> Option<Item> {
     let c = candidates(platforms, path);
-    if c.is_empty() { return None }
+    if c.is_empty() && !archive::is_archive(path) { return None }
     let (mut system, mut unpack, mut problem) = (None, false, None);
     let mut choices: Vec<String> = c.iter().map(|p| p.id.clone()).collect();
-    if ext(path) == "zip" {
-        match zip_system(path, platforms) {
+    if archive::is_archive(path) {
+        match archive_system(path, platforms) {
             Ok(Some(id)) => {
                 unpack = !choices.contains(&id);
                 if unpack { choices = vec![id.clone()] }
                 system = Some(id);
             }
+            Ok(None) if c.is_empty() => return None,
             Ok(None) => {}
             Err(e) => problem = Some(format!("This zip cannot be read: {e}")),
         }
     } else {
         problem = parts(path).err().map(|e| format!("{e:#}"));
-        if problem.is_none() { system = decide(signature_of(path, 0), &c) }
+        if problem.is_none() { system = decide(signature_of(path, 0), &c, &ext(path)) }
     }
     // Arcade sets and the like have no header, but people keep them in a folder named after the system.
     if system.is_none() && let Some(dir) = path.parent().and_then(Path::file_name) {
@@ -242,13 +254,18 @@ fn inspect(path: &Path, platforms: &[Platform]) -> Option<Item> {
 /// `from` is one file or a folder. `known` holds the source keys of ROMs already in the library.
 pub fn plan(from: &Path, platforms: &[Platform], known: &[String]) -> Result<Plan> {
     let known: HashSet<String> = known.iter().map(|k| norm(Path::new(k))).collect();
-    let mut files = if from.is_dir() { watched::files_in(from)? } else {
+    let files = if from.is_dir() { watched::files_in(from)? } else {
         // Someone who picks track 1 means the whole disc.
         let sheet = from.parent().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path())
             .filter(|p| matches!(ext(p).as_str(), "cue" | "gdi"))
             .find(|p| parts(p).unwrap_or_default().iter().any(|r| norm(&p.with_file_name(r)) == norm(from)));
         vec![sheet.unwrap_or_else(|| from.to_path_buf())]
     };
+    Ok(plan_files(files, platforms, &known))
+}
+
+/// `known` in `norm` form.
+pub(super) fn plan_files(mut files: Vec<PathBuf>, platforms: &[Platform], known: &HashSet<String>) -> Plan {
     // An unpacked PS3 disc is thousands of loose files, none of them a ROM on its own.
     files.retain(|f| !f.components().any(|c| c.as_os_str().eq_ignore_ascii_case("PS3_GAME")));
     let listed: HashSet<String> = files.iter().filter(|f| matches!(ext(f).as_str(), "cue" | "gdi" | "m3u" | "ccd" | "mds"))
@@ -259,7 +276,7 @@ pub fn plan(from: &Path, platforms: &[Platform], known: &[String]) -> Result<Pla
         if known.contains(&norm(&f)) { out.known += 1; continue }
         out.items.extend(inspect(&f, platforms));
     }
-    Ok(out)
+    out
 }
 
 /// The system's folder in the ROM folder: one that already exists under any accepted name, or a new one.
@@ -328,9 +345,10 @@ pub fn import(item: &Item, root: &Path, p: &Platform, keep: bool) -> Result<()> 
         if !keep && fs::rename(&from, &to).is_ok() { undo.moved.push((from, to)); continue }
         let size = fs::metadata(&from)?.len();
         undo.write(&to, size, |part| {
-            let n = fs::copy(&from, part)?;
-            File::options().write(true).open(part)?.sync_all()?;
-            Ok(n)
+            fs::copy(&from, part)?;
+            let f = File::options().write(true).open(part)?;
+            f.sync_all()?;
+            Ok(f.metadata()?.len())
         })?;
         copied.push(from);
     }
@@ -342,7 +360,8 @@ pub fn import(item: &Item, root: &Path, p: &Platform, keep: bool) -> Result<()> 
 }
 
 fn unpack(zip: &Path, dir: &Path, stem: &Path, undo: &mut Undo) -> Result<()> {
-    let mut z = zip::ZipArchive::new(std::io::BufReader::new(File::open(zip)?))?;
+    if ext(zip) != "zip" { return unpack_whole(zip, dir, stem, undo) }
+    let mut z = archive::open_zip(zip)?;
     let files: Vec<usize> = (0..z.len()).filter(|i| z.by_index(*i).is_ok_and(|e| !e.is_dir())).collect();
     ensure!(!files.is_empty(), "the zip is empty or cannot be read");
     let target = if files.len() == 1 { dir.to_path_buf() } else { dir.join(stem) };
@@ -360,6 +379,25 @@ fn unpack(zip: &Path, dir: &Path, stem: &Path, undo: &mut Undo) -> Result<()> {
             out.sync_all()?;
             Ok(n)
         })?;
+    }
+    Ok(())
+}
+
+/// 7z and rar come out all at once, so they are unpacked beside the target first.
+fn unpack_whole(from: &Path, dir: &Path, stem: &Path, undo: &mut Undo) -> Result<()> {
+    undo.dir(dir)?;
+    let part = archive::Staging::new(dir, &stem.to_string_lossy())?;
+    archive::extract(from, &part.0)?;
+    let files = watched::files_in(&part.0)?;
+    ensure!(!files.is_empty(), "the archive is empty");
+    let target = if files.len() == 1 { dir.to_path_buf() } else { dir.join(stem) };
+    ensure!(files.len() == 1 || !target.exists(), "{} is already there", target.display());
+    for f in files {
+        let to = if target == dir { dir.join(f.file_name().context("no file name")?) } else { target.join(f.strip_prefix(&part.0)?) };
+        ensure!(!to.exists(), "{} is already there", to.display());
+        undo.dir(to.parent().unwrap_or(&target))?;
+        fs::rename(&f, &to)?;
+        undo.made.push(to);
     }
     Ok(())
 }

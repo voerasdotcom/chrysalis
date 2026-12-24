@@ -5,6 +5,8 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+pub mod archive;
+pub mod downloads;
 pub mod import;
 pub mod epic;
 pub mod gog;

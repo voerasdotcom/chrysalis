@@ -197,6 +197,11 @@ const EMULATORS: &[(&str, &[&str], &[&str])] = &[
     ("mame", &["mame.exe"], &["MAME", "mame"]),
 ];
 
+/// Key and folder name of the emulator this program file is.
+pub(super) fn emulator_exe(name: &str) -> Option<(&'static str, &'static str)> {
+    EMULATORS.iter().find(|e| e.1.iter().any(|x| x.eq_ignore_ascii_case(name))).map(|e| (e.0, e.2[0]))
+}
+
 /// Looks for `<base>/<folder>/<program>`, plus Scoop's `current` link.
 fn find_in(bases: &[PathBuf]) -> BTreeMap<String, PathBuf> {
     EMULATORS.iter().filter_map(|(key, exes, folders)| {

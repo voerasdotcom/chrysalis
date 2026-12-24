@@ -148,6 +148,22 @@ fn main() {
         screen.update(&mut o);
         if let Nav::Push(dialog) = screen.handle(Action::A, &mut o) { st.shot(name, &mut o, &mut [Box::new(screen), dialog], &mv(Dir::Right, 1)) }
     }
+    use chrysalis::library::downloads as dls;
+    let mut d = fresh(&|_| {});
+    d.platforms = im.platforms.clone();
+    d.cfg.emulators = im.cfg.emulators.clone();
+    let mut screen = downloads::Downloads::default();
+    screen.update(&mut d);
+    let prog = |name: &str, kind, note: Option<&str>| dls::Program { from: name.into(), name: name.into(), kind, take: note.is_none(), note: note.map(Into::into) };
+    d.downloads = Some(dls::Plan { places: dls::Places { from: "C:/Users/me/Downloads".into(), roms: "D:/ROMs".into(), emulators: "C:/Users/me/Emulators".into(), ports: "C:/Users/me/Games/Ports".into() },
+        programs: vec![prog("Dolphin", dls::Kind::Emulator("dolphin".into()), None), prog("PCSX2", dls::Kind::Emulator("pcsx2".into()), Some("You already use C:/PCSX2/pcsx2-qt.exe")), prog("Ship of Harkinian", dls::Kind::Port, None)],
+        roms: vec![rom("Quest", Some("snes"), "Quest (USA).sfc", false, None)], leftovers: vec!["a.zip".into(), "b.rar".into()], unknown: 3 });
+    screen.update(&mut d);
+    st.shot("downloads", &mut d, &mut [Box::new(screen)], &[]);
+    let mut screen = downloads::Downloads::default();
+    screen.update(&mut d);
+    d.downloads = Some(dls::Plan { places: dls::Places { from: "C:/Users/me/Downloads".into(), roms: "D:/ROMs".into(), emulators: "C:/Users/me/Emulators".into(), ports: "C:/Users/me/Games/Ports".into() }, ..Default::default() });
+    st.shot("downloads_folders", &mut d, &mut [Box::new(screen)], &[Action::Move(Dir::Down, false), Action::A]);
     st.shot("start_menu", &mut fresh(&|_| {}), &mut [Box::new(menus::start(&fresh(&|_| {})))], &mv(Dir::Down, 7));
     for i in 0..8 { st.shot(&format!("wizard_{i}"), &mut c, &mut [Box::new(wizard::Wizard::default())], &(0..i).flat_map(|_| [vec![Action::Move(Dir::Down, true); 12], vec![Action::A]].concat()).collect::<Vec<_>>()) }
 }
