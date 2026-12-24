@@ -1,0 +1,10 @@
+name: Sega 32X
+folders: [32x]
+cocoon:
+  folder: obsidian
+scrape:
+  screenscraper: 19
+  igdb: 30
+players:
+  - retroarch: picodrive
+    files: [32x, bin, zip, 7z]

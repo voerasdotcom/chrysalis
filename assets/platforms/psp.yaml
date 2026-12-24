@@ -1,0 +1,14 @@
+name: PlayStation Portable
+folders: [playstationportable]
+cocoon:
+  folder: slate
+scrape:
+  screenscraper: 61
+  igdb: 38
+players:
+  - name: PPSSPP
+    exe: ppsspp
+    args: ["--fullscreen", "--pause-menu-exit", "{file.path}"]
+    files: [iso, cso, chd, pbp, elf]
+  - retroarch: ppsspp
+    files: [iso, cso, chd, pbp, elf]

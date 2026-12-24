@@ -1,0 +1,12 @@
+name: Sega Game Gear
+folders: [gg]
+cocoon:
+  folder: slate
+scrape:
+  screenscraper: 21
+  igdb: 35
+players:
+  - retroarch: genesis_plus_gx
+    files: [gg, zip, 7z]
+  - retroarch: gearsystem
+    files: [gg, zip, 7z]

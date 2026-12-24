@@ -1,0 +1,14 @@
+name: Neo Geo
+folders: [neo-geo]
+cocoon:
+  folder: dawn
+scrape:
+  screenscraper: 142
+  igdb: 80
+players:
+  - retroarch: fbneo
+    files: [zip, 7z]
+  - name: MAME
+    exe: mame
+    args: ["-rompath", "{file.dir}", "-skip_gameinfo", "{file.name}"]
+    files: [zip, 7z]

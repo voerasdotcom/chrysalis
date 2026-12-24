@@ -1,0 +1,10 @@
+name: Neo Geo Pocket Color
+folders: [neogeopocketcolor]
+cocoon:
+  folder: orchid
+scrape:
+  screenscraper: 82
+  igdb: 120
+players:
+  - retroarch: mednafen_ngp
+    files: [ngc, ngp, zip, 7z]

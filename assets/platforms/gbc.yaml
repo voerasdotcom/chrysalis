@@ -1,0 +1,14 @@
+name: Game Boy Color
+folders: [gameboycolor]
+cocoon:
+  folder: sunflower
+scrape:
+  screenscraper: 10
+  igdb: 22
+players:
+  - retroarch: gambatte
+    files: [gbc, gb, zip, 7z]
+  - retroarch: sameboy
+    files: [gbc, gb, zip, 7z]
+  - retroarch: mgba
+    files: [gbc, gb, zip, 7z]

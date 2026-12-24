@@ -1,0 +1,14 @@
+name: Nintendo Entertainment System
+folders: [famicom]
+cocoon:
+  folder: coral
+scrape:
+  screenscraper: 3
+  igdb: 18
+players:
+  - retroarch: mesen
+    files: [nes, fds, unf, unif, zip, 7z]
+  - retroarch: nestopia
+    files: [nes, fds, unf, unif, zip, 7z]
+  - retroarch: fceumm
+    files: [nes, fds, unf, unif, zip, 7z]

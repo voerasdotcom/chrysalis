@@ -1,0 +1,12 @@
+name: Sega Saturn
+folders: [segasaturn]
+cocoon:
+  folder: slate
+scrape:
+  screenscraper: 22
+  igdb: 32
+players:
+  - retroarch: mednafen_saturn
+    files: [cue, chd, m3u, ccd, mds]
+  - retroarch: kronos
+    files: [cue, chd, m3u, ccd, mds]

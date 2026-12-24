@@ -1,0 +1,14 @@
+name: Nintendo 3DS
+folders: [3ds]
+cocoon:
+  folder: coral
+scrape:
+  screenscraper: 17
+  igdb: 37
+players:
+  - name: Azahar
+    exe: azahar
+    args: ["-f", "{file.path}"]
+    files: [3ds, cci, cxi, 3dsx, app, zcci, zcxi]
+  - retroarch: citra
+    files: [3ds, cci, cxi, 3dsx, app]

@@ -1,0 +1,12 @@
+name: Atari Lynx
+folders: [lynx]
+cocoon:
+  folder: sunflower
+scrape:
+  screenscraper: 28
+  igdb: 61
+players:
+  - retroarch: handy
+    files: [lnx, zip, 7z]
+  - retroarch: mednafen_lynx
+    files: [lnx, zip, 7z]

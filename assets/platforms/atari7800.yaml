@@ -1,0 +1,10 @@
+name: Atari 7800
+folders: [a7800]
+cocoon:
+  folder: coral
+scrape:
+  screenscraper: 41
+  igdb: 60
+players:
+  - retroarch: prosystem
+    files: [a78, bin, zip, 7z]

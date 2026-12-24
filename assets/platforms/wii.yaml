@@ -1,0 +1,13 @@
+name: Nintendo Wii
+cocoon:
+  folder: breeze
+scrape:
+  screenscraper: 16
+  igdb: 5
+players:
+  - name: Dolphin
+    exe: dolphin
+    args: ["-b", "-e", "{file.path}"]
+    files: [iso, rvz, wbfs, wia, gcz, ciso, wad, dol, elf, m3u]
+  - retroarch: dolphin
+    files: [iso, rvz, wbfs, wia, gcz, ciso, wad, dol, elf, m3u]

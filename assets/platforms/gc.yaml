@@ -1,0 +1,14 @@
+name: Nintendo GameCube
+folders: [gamecube, ngc]
+cocoon:
+  folder: wisteria
+scrape:
+  screenscraper: 13
+  igdb: 21
+players:
+  - name: Dolphin
+    exe: dolphin
+    args: ["-b", "-e", "{file.path}"]
+    files: [iso, rvz, gcm, gcz, ciso, wbfs, wia, tgc, dol, elf, m3u]
+  - retroarch: dolphin
+    files: [iso, rvz, gcm, gcz, ciso, wbfs, wia, tgc, dol, elf, m3u]

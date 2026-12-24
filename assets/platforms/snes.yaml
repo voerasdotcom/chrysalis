@@ -1,0 +1,12 @@
+name: Super Nintendo Entertainment System
+folders: [sfc, superfamicom]
+cocoon:
+  folder: wisteria
+scrape:
+  screenscraper: 4
+  igdb: 19
+players:
+  - retroarch: snes9x
+    files: [sfc, smc, fig, swc, zip, 7z]
+  - retroarch: bsnes
+    files: [sfc, smc, fig, swc, zip, 7z]

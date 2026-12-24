@@ -1,0 +1,12 @@
+name: Sega CD
+folders: [megacd, sega-cd]
+cocoon:
+  folder: stormy
+scrape:
+  screenscraper: 20
+  igdb: 78
+players:
+  - retroarch: genesis_plus_gx
+    files: [cue, chd, iso, m3u]
+  - retroarch: picodrive
+    files: [cue, chd, iso, m3u]

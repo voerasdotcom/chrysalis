@@ -1,0 +1,9 @@
+name: Commodore Amiga
+cocoon:
+  folder: coral
+scrape:
+  screenscraper: 64
+  igdb: 16
+players:
+  - retroarch: puae
+    files: [adf, ipf, hdf, lha, cue, m3u, zip]

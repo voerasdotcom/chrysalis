@@ -1,0 +1,16 @@
+name: Arcade (MAME)
+folders: [arcade]
+cocoon:
+  folder: sunflower
+scrape:
+  screenscraper: 75
+  igdb: 52
+players:
+  - name: MAME
+    exe: mame
+    args: ["-rompath", "{file.dir}", "-skip_gameinfo", "{file.name}"]
+    files: [zip, 7z]
+  - retroarch: mame
+    files: [zip, 7z]
+  - retroarch: fbneo
+    files: [zip, 7z]

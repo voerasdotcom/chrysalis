@@ -1,0 +1,12 @@
+name: ScummVM
+cocoon:
+  folder: mint
+scrape:
+  screenscraper: 123
+players:
+  - name: ScummVM
+    exe: scummvm
+    args: ["--fullscreen", "--path={file.dir}", "--auto-detect"]
+    files: [scummvm]
+  - retroarch: scummvm
+    files: [scummvm]

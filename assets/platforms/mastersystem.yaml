@@ -1,0 +1,12 @@
+name: Sega Master System
+folders: [master, sms]
+cocoon:
+  folder: coral
+scrape:
+  screenscraper: 2
+  igdb: 64
+players:
+  - retroarch: genesis_plus_gx
+    files: [sms, zip, 7z]
+  - retroarch: picodrive
+    files: [sms, zip, 7z]

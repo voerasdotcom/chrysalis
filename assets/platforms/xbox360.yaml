@@ -1,0 +1,12 @@
+name: Microsoft Xbox 360
+folders: [x360]
+cocoon:
+  folder: mint
+scrape:
+  screenscraper: 33
+  igdb: 12
+players:
+  - name: Xenia
+    exe: xenia
+    args: ["--fullscreen=true", "{file.path}"]
+    files: [iso, xex, zar]

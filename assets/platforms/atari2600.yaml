@@ -1,0 +1,10 @@
+name: Atari 2600
+folders: [a2600]
+cocoon:
+  folder: dawn
+scrape:
+  screenscraper: 26
+  igdb: 59
+players:
+  - retroarch: stella
+    files: [a26, bin, zip, 7z]

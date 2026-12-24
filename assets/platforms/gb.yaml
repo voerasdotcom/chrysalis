@@ -1,0 +1,14 @@
+name: Game Boy
+folders: [gameboy]
+cocoon:
+  folder: slate
+scrape:
+  screenscraper: 9
+  igdb: 33
+players:
+  - retroarch: gambatte
+    files: [gb, zip, 7z]
+  - retroarch: sameboy
+    files: [gb, zip, 7z]
+  - retroarch: mgba
+    files: [gb, zip, 7z]

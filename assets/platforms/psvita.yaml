@@ -1,0 +1,12 @@
+name: Sony PlayStation Vita
+folders: [vita]
+cocoon:
+  folder: breeze
+scrape:
+  screenscraper: 62
+  igdb: 46
+players:
+  - name: Vita3K
+    exe: vita3k
+    args: ["-F", "-r", "{file.name}"]
+    files: [psvita]
